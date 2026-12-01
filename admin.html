@@ -3076,6 +3076,9 @@ async function loadNotificacoes(){
     // — a URL de retorno exata (muda entre h2bapply.com e o domínio do Render)
     // e a lista de usuários de teste enquanto a tela de permissão não for verificada.
     if(!con&&d.redirectUri)html+='<div class="pl-help" style="margin-top:10px">Antes de conectar, confira no Google Cloud Console (APIs e serviços → Credenciais → cliente OAuth do site): a URL de retorno <code>'+esc(d.redirectUri)+'</code> precisa estar em "URIs de redirecionamento autorizados". Se a tela de permissão estiver em modo Teste, a conta de suporte precisa estar na lista de usuários de teste. Se o Google recusar, o motivo aparece aqui em cima.</div>';
+    // 🔑 recuperação de senha (desde o último reinício do servidor): se "não entregues" sobe, tem gente pedindo código e NÃO recebendo
+    if(d.recuperacao){var rc=d.recuperacao,ruim=(rc.falhas>0||rc.semEmail>0);
+      html+='<div class="pl-help" style="margin-top:10px;'+(ruim?'border-left:3px solid var(--amber);':'')+'"><b>🔑 Recuperação de senha</b> (desde o último reinício): <b>'+_plNum(rc.ok)+'</b> código(s) entregue(s) ao Gmail · <b style="color:'+(rc.falhas?'var(--red)':'inherit')+'">'+_plNum(rc.falhas)+'</b> não entregue(s)'+(rc.ultimaFalha?' (último erro: '+esc(rc.ultimaFalha)+')':'')+' · <b>'+_plNum(rc.semEmail)+'</b> pedido(s) de conta SEM e-mail cadastrado (esses só destravam pelo 🔑 em Usuários). Se alguém diz que não recebeu: peça pra olhar Spam/Promoções e use "Enviar e-mail de teste" aqui pra conferir se a conta está entregando.</div>';}
     box.innerHTML=html;
     _plG("nt-conectar").innerHTML='<i class="ti ti-brand-google"></i> '+(con?'Trocar conta Google':'Conectar conta Google');
     _plG("nt-conectar").disabled=!d.oauthConfigurado;

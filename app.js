@@ -371,7 +371,7 @@ function _pulseLandingCTA(){
 // ═══════════════════════════════════════════
 let _agIntent="login",_agUser="",_agBusy=false;
 // 📧 v175: estado da verificação de e-mail no cadastro + recuperação de senha
-let _agEmailToken="",_agEmailOk=false,_agEmailSentTo="",_agResendUntil=0,_agCodeUntil=0,_agResendTimer=null,_agRecId="";
+let _agEmailToken="",_agEmailOk=false,_agEmailSentTo="",_agResendUntil=0,_agCodeUntil=0,_agResendTimer=null,_agRecId="",_agRecDestino="",_agRecMsg="";
 function openAuthGate(step,intent){
   const ov=g("#auth-gate"); if(!ov) return;
   // FIX mobile: o gate precisa ser filho direto do <body> — dentro do #landing
@@ -445,11 +445,13 @@ function agRender(step,data){
     } else {
       body.innerHTML=`
       <div class="ag-title">Digite o código</div>
-      <div class="ag-sub">Se existir uma conta com <strong style="color:#fff">${esc(_agRecId)}</strong>, o código foi pro e-mail cadastrado nela (olhe também o spam). Ele vale 5 minutos. Se você já pediu um agora há pouco, use o código mais recente ou aguarde alguns minutos pra pedir outro.</div>
+      <div class="ag-sub">${_agRecMsg?esc(_agRecMsg):`Enviamos um código de 6 dígitos para ${_agRecDestino?`<strong style="color:#fff">${esc(_agRecDestino)}</strong>`:"o e-mail cadastrado na sua conta"}. Vale 5 minutos — olhe também Spam e Promoções.`} <b style="color:#fcd34d">Não é o seu e-mail?</b> Fale com o suporte abaixo.</div>
       <label class="ag-lbl" for="ag-r-code">Código de 6 dígitos</label>
       <input class="ag-input ag-code" id="ag-r-code" type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6)">
       <label class="ag-lbl" for="ag-r-pass">Nova senha</label>
-      <input class="ag-input" id="ag-r-pass" type="password" autocomplete="new-password" placeholder="Mínimo 8 caracteres" onkeydown="if(event.key==='Enter')agRecRedefinir()">
+      <input class="ag-input" id="ag-r-pass" type="password" autocomplete="new-password" placeholder="Mínimo 8 caracteres" onkeydown="if(event.key==='Enter'){const p=g('#ag-r-pass2');if(p)p.focus();}">
+      <label class="ag-lbl" for="ag-r-pass2">Repita a nova senha</label>
+      <input class="ag-input" id="ag-r-pass2" type="password" autocomplete="new-password" placeholder="Digite a mesma senha de novo" onkeydown="if(event.key==='Enter')agRecRedefinir()">
       <div class="ag-err" id="ag-err"></div>
       <button class="ag-btn verde" id="ag-submit" onclick="agRecRedefinir()">Redefinir senha <i class="ti ti-check"></i></button>
       <button type="button" class="ag-link" onclick="agRender('recuperar')">Não chegou? Enviar de novo</button>
@@ -481,9 +483,10 @@ function agRender(step,data){
       <div class="ag-box">
         <label class="ag-lbl" for="ag-s-email">Seu Gmail <b>*</b></label>
         <div class="ag-row" id="ag-s-email-row">
-          <input class="ag-input" id="ag-s-email" type="email" inputmode="email" autocapitalize="off" placeholder="seunome@gmail.com" autocomplete="email" oninput="agEmailChanged()">
+          <input class="ag-input" id="ag-s-email" type="email" inputmode="email" autocapitalize="off" placeholder="seunome@gmail.com" autocomplete="email" oninput="agEmailChanged()" onblur="agEmailBlur()">
           <button type="button" class="ag-btn-sm" id="ag-s-email-btn" onclick="agEnviarCodigo()">Enviar verificação</button>
         </div>
+        <div class="ag-hint" id="ag-s-email-msg" style="display:none;margin:6px 0 0"></div>
         <div class="ag-hint" id="ag-s-email-hint" style="margin:0">Vamos mandar um código de 6 dígitos pra esse e-mail. <strong style="color:#fcd34d">Atenção:</strong> esse mesmo Gmail vai ser o que envia suas candidaturas (manual e automático) — use o seu de verdade.</div>
         <div id="ag-s-code-box" style="display:none;margin-top:10px">
           <div class="ag-hint" id="ag-s-code-msg" style="margin:0 0 8px;color:#6ee7b7;font-weight:700"></div>
@@ -495,14 +498,19 @@ function agRender(step,data){
             <span class="ag-hint" id="ag-s-code-timer" style="margin:0"></span>
             <button type="button" class="ag-link" id="ag-s-resend" onclick="agEnviarCodigo()" disabled>Reenviar código</button>
           </div>
+          <div style="margin-top:8px"><button type="button" class="ag-link" onclick="agTrocarEmail()">✏️ Digitei o e-mail errado — corrigir</button></div>
         </div>
         <div class="ag-ok" id="ag-s-email-ok" style="display:none;margin:10px 0 0"><span class="ag-ok-ico">✔</span><span><span id="ag-s-email-ok-txt">E-mail confirmado!</span><small id="ag-s-email-ok-mail"></small></span><button type="button" class="ag-link" style="margin-left:auto" onclick="agTrocarEmail()">Trocar</button></div>
       </div>
       <div style="height:1px;background:rgba(255,255,255,.12);margin:4px 0 12px"></div>
       <label class="ag-lbl" for="ag-s-user">Nome de usuário <b>*</b></label>
-      <input class="ag-input" id="ag-s-user" type="text" autocapitalize="off" placeholder="Ex.: joaosilva (sem espaço, sem @)" autocomplete="username" onkeydown="if(event.key==='Enter'){const p=g('#ag-s-pass');if(p)p.focus();}">
+      <input class="ag-input" id="ag-s-user" type="text" autocapitalize="off" placeholder="Ex.: joaosilva (sem espaço, sem @)" autocomplete="username" oninput="agUserChanged()" onblur="agUserCheck()" onkeydown="if(event.key==='Enter'){const p=g('#ag-s-pass');if(p)p.focus();}">
+      <div class="ag-hint" id="ag-s-user-msg" style="display:none;margin:4px 0 0"></div>
       <label class="ag-lbl" for="ag-s-pass">Senha <b>*</b></label>
-      <input class="ag-input" id="ag-s-pass" type="password" placeholder="Mínimo 8 caracteres (pode ser só números)" autocomplete="new-password" onkeydown="if(event.key==='Enter')agSubmitSignup()">
+      <input class="ag-input" id="ag-s-pass" type="password" placeholder="Mínimo 8 caracteres (pode ser só números)" autocomplete="new-password" onkeydown="if(event.key==='Enter'){const p=g('#ag-s-pass2');if(p)p.focus();}">
+      <label class="ag-lbl" for="ag-s-pass2">Repita a senha <b>*</b></label>
+      <input class="ag-input" id="ag-s-pass2" type="password" placeholder="Digite a mesma senha de novo" autocomplete="new-password" oninput="agPassCheck()" onkeydown="if(event.key==='Enter')agSubmitSignup()">
+      <div class="ag-hint" id="ag-s-pass-msg" style="display:none;margin:4px 0 0"></div>
       <div class="ag-err" id="ag-err"></div>
       <button class="ag-btn verde" id="ag-submit" onclick="agSubmitSignup()">Criar minha conta <i class="ti ti-arrow-right"></i></button>
       <button class="ag-btn fantasma" onclick="_agIntent='login';agRender('login')"><i class="ti ti-login"></i> Já tenho conta — Entrar</button>`;
@@ -511,7 +519,63 @@ function agRender(step,data){
   }
 }
 // ── 📧 v175: verificação do e-mail no cadastro ────────────────────────────
-const _agIsGmail=(e)=>/^[a-z0-9._%+-]+@(gmail|googlemail)\.com$/.test(String(e||"").trim().toLowerCase());
+// 📮 MESMA análise do servidor (_analisaGmail em server.js — um teste confere que as duas dão o mesmo resultado): diz O QUE a pessoa errou
+// no e-mail, em vez de só "inválido". Gmail real: 6–30 caracteres, só letras/números/pontos (ponto não no começo/fim/duplo); "+tag" vale.
+const _AG_TYPOS_GMAIL=new Set(["gmial.com","gmai.com","gmal.com","gmail.co","gmail.con","gmail.cm","gmail.om","gmaill.com","gamil.com","gnail.com","gmail.com.br","gmailcom","gmeil.com","gmail.comm","gmail.coom","gmaul.com","gimail.com","hmail.com","gmail.vom","gmail.xom","gmail.cim","gmil.com","gemail.com","gmail.ccom","gmail.copm"]);
+function _agAnalisaGmail(raw){
+  const e=String(raw||"").trim().toLowerCase();
+  if(!e)return{ok:false,codigo:"vazio",motivo:"Digite o seu Gmail."};
+  if(/\s/.test(e))return{ok:false,codigo:"espaco",motivo:"O e-mail não pode ter espaço. Confira o que você digitou."};
+  const p=e.split("@");
+  if(p.length<2)return{ok:false,codigo:"formato",motivo:"Faltou o @ no e-mail (ex.: seunome@gmail.com)."};
+  if(p.length>2||!p[0]||!p[1])return{ok:false,codigo:"formato",motivo:"Esse e-mail está com o formato errado (ex.: seunome@gmail.com)."};
+  const loc=p[0],dom=p[1];
+  if(dom!=="gmail.com"&&dom!=="googlemail.com"){
+    if(_AG_TYPOS_GMAIL.has(dom))return{ok:false,codigo:"typo",sugestao:loc+"@gmail.com",motivo:"“@"+dom+"” parece erro de digitação. Você quis dizer "+loc+"@gmail.com?"};
+    return{ok:false,codigo:"dominio",motivo:"O H2BApply só aceita Gmail (…@gmail.com) e você digitou @"+dom.slice(0,40)+". É pelo Gmail que o site envia suas candidaturas — se ainda não tem um, crie grátis em gmail.com."};
+  }
+  const base=loc.split("+")[0];
+  if(base.length<6||base.length>30)return{ok:false,codigo:"tamanho",motivo:"Esse Gmail não existe: o Gmail tem de 6 a 30 caracteres antes do @. Confira se digitou certo."};
+  if(!/^[a-z0-9.]+$/.test(base))return{ok:false,codigo:"caracteres",motivo:"Esse Gmail não existe: o Gmail só aceita letras, números e pontos (sem _ , - ou acentos). Confira se digitou certo."};
+  if(base.startsWith(".")||base.endsWith(".")||base.includes(".."))return{ok:false,codigo:"pontos",motivo:"Esse Gmail não existe: o ponto não pode ficar no começo, no fim nem aparecer dois seguidos. Confira se digitou certo."};
+  return{ok:true,email:e};
+}
+// mensagem de campo (verde = ok, vermelho = erro, âmbar = dica) sob o input
+function _agCampoMsg(id,txt,tipo,acaoTxt,acaoFn){
+  const el=g("#"+id);if(!el)return;
+  if(!txt){el.style.display="none";el.textContent="";return;}
+  el.style.display="block";el.style.color=tipo==="ok"?"#6ee7b7":tipo==="dica"?"#fcd34d":"#fca5a5";
+  el.textContent=txt;
+  if(acaoTxt&&acaoFn){const b=document.createElement("button");b.type="button";b.className="ag-link";b.style.marginLeft="8px";b.textContent=acaoTxt;b.onclick=acaoFn;el.appendChild(b);}
+}
+function _agMarcaCampo(sel,erro){const e=g(sel);if(e)e.style.borderColor=erro?"#f87171":"";}
+function agEmailBlur(){
+  const inp=g("#ag-s-email");if(!inp||inp.readOnly)return;const v=inp.value.trim();
+  if(!v){_agCampoMsg("ag-s-email-msg","");_agMarcaCampo("#ag-s-email",false);return;}
+  const a=_agAnalisaGmail(v);
+  _agMarcaCampo("#ag-s-email",!a.ok);
+  if(a.ok)_agCampoMsg("ag-s-email-msg","Gmail com formato válido ✔ — toque em “Enviar verificação” pra receber o código.","ok");
+  else _agCampoMsg("ag-s-email-msg",a.motivo,"erro",a.sugestao?"Usar "+a.sugestao:"",a.sugestao?()=>{inp.value=a.sugestao;agEmailBlur();}:null);
+}
+let _agUserTimer=null,_agUserOk=null;
+function agUserChanged(){_agUserOk=null;_agMarcaCampo("#ag-s-user",false);_agCampoMsg("ag-s-user-msg","");clearTimeout(_agUserTimer);_agUserTimer=setTimeout(agUserCheck,700);}
+async function agUserCheck(){
+  clearTimeout(_agUserTimer);
+  const v=(g("#ag-s-user")?.value||"").trim().toLowerCase();if(!v)return;
+  try{
+    const r=await fetch("/api/cadastro/usuario-disponivel?u="+encodeURIComponent(v),{credentials:"include"});
+    if(!r.ok)return; // checagem é só conforto: o servidor confere de novo ao criar a conta
+    const d=await r.json();if((g("#ag-s-user")?.value||"").trim().toLowerCase()!==v)return;
+    _agUserOk=!!d.disponivel;_agMarcaCampo("#ag-s-user",!d.disponivel);_agCampoMsg("ag-s-user-msg",d.msg||"",d.disponivel?"ok":"erro");
+  }catch(e){}
+}
+function agPassCheck(){
+  const a=(g("#ag-s-pass")?.value||""),b=(g("#ag-s-pass2")?.value||"");if(!b){_agCampoMsg("ag-s-pass-msg","");return;}
+  if(a!==b){_agMarcaCampo("#ag-s-pass2",true);_agCampoMsg("ag-s-pass-msg","As duas senhas ainda não são iguais.","erro");}
+  else{_agMarcaCampo("#ag-s-pass2",false);_agCampoMsg("ag-s-pass-msg","As senhas conferem ✔","ok");}
+}
+// O servidor devolve `campo` no erro: destaca e foca o campo certo do cadastro/login/recuperação
+function _agFocaCampo(campo,mapa){const sel=(mapa||{})[campo];if(!sel)return;const e=g(sel);if(e){_agMarcaCampo(sel,true);try{e.focus();e.scrollIntoView({block:"center",behavior:"smooth"});}catch(x){}}}
 // 🐛 v225 (achado do dono, teste ao vivo logo depois de um deploy): durante
 // o restart do servidor no Render, a API pode responder com a página de
 // erro HTML do proxy em vez de JSON — `r.json()` cru lançava "Unexpected
@@ -535,13 +599,15 @@ async function agEnviarCodigo(){
   const email=(inp?inp.value:"").trim().toLowerCase();
   const showErr=m=>{if(err){err.style.display="block";err.textContent=m;}};
   if(err)err.style.display="none";
-  if(!_agIsGmail(email)){showErr("⚠️ Digite um Gmail válido (…@gmail.com). É por ele que o site envia suas candidaturas.");if(inp)inp.focus();return;}
+  const _an=_agAnalisaGmail(email);
+  if(!_an.ok){agEmailBlur();showErr("⚠️ "+_an.motivo);_agMarcaCampo("#ag-s-email",true);if(inp)inp.focus();return;}
+  _agMarcaCampo("#ag-s-email",false);_agCampoMsg("ag-s-email-msg","");
   if(btn){btn.disabled=true;btn.textContent="Enviando…";}
   if(rs)rs.disabled=true;
   try{
     const r=await fetch("/api/email/enviar-codigo",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({email})});
     const d=await _agReadJson(r);
-    if(!r.ok){const er=new Error(d.error||"Não foi possível enviar o código agora.");er.status=r.status;throw er;}
+    if(!r.ok){const er=new Error(d.error||"Não foi possível enviar o código agora.");er.status=r.status;er.sugestao=d.sugestao||null;throw er;}
     _agEmailSentTo=email;
     // 🔐 v176 (dono, 13/09/2026): e-mail de admin — o servidor já devolve o
     // token confirmado, sem código nenhum pra digitar (ver server.js
@@ -559,7 +625,7 @@ async function agEnviarCodigo(){
       return;
     }
     const box=g("#ag-s-code-box");if(box)box.style.display="block";
-    const msg=g("#ag-s-code-msg");if(msg)msg.textContent="📩 E-mail enviado pra "+email+" — digite abaixo o código de 6 dígitos (olhe também a caixa de spam).";
+    const msg=g("#ag-s-code-msg");if(msg)msg.textContent="📩 Enviamos o código para "+email+". Confira se esse é o seu e-mail — se não for, corrija abaixo. Digite o código de 6 dígitos (olhe também Spam e Promoções).";
     if(hint)hint.style.display="none";
     if(inp)inp.readOnly=true;
     if(btn)btn.textContent="Enviado ✓";
@@ -569,6 +635,7 @@ async function agEnviarCodigo(){
     gaEvent("email_code_sent",{});
   }catch(e){
     showErr("⚠️ "+e.message);
+    if(e.sugestao)_agCampoMsg("ag-s-email-msg","Sugestão: "+e.sugestao,"dica","Usar este",()=>{if(inp){inp.value=e.sugestao;agEmailBlur();}});
     // 🔑 v965: "já existe conta com esse e-mail" era beco sem saída pra quem perdeu o acesso e tentou criar
     // outra — agora o próprio aviso traz os 2 caminhos (recuperar a senha / entrar com este e-mail).
     if(e.status===409&&err)err.innerHTML=`${esc("⚠️ "+e.message)}<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px"><button type="button" class="ag-link" onclick="agJaTemConta('rec')">Recuperar meu acesso</button><button type="button" class="ag-link" onclick="agJaTemConta('login')">Entrar com este e-mail</button></div>`;
@@ -640,37 +707,60 @@ async function agRecEnviar(){
   const ident=(inp?inp.value:"").trim().toLowerCase().replace(/\s+/g,"").replace(/^@+(?=[^@]+$)/,"");
   const showErr=m=>{if(err){err.style.display="block";err.textContent=m;}};
   if(err)err.style.display="none";
-  if(ident.length<3){showErr("⚠️ Digite o seu nome de usuário ou o e-mail cadastrado.");return;}
+  _agMarcaCampo("#ag-r-email",false);
+  if(ident.length<3){showErr("⚠️ Digite o seu nome de usuário ou o e-mail que você cadastrou.");_agMarcaCampo("#ag-r-email",true);return;}
   _agRecId=ident;
   if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span> Enviando…';}
   try{
     const r=await fetch("/api/senha/enviar-codigo",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({identificador:ident})});
     const d=await _agReadJson(r);
-    if(!r.ok)throw new Error(d.error||"Não foi possível enviar o código agora.");
+    if(!r.ok){const er=new Error(d.error||"Não foi possível enviar o código agora.");er.motivo=d.motivo||"";er.suporte=!!d.suporte;er.sugestao=d.sugestao||null;throw er;}
+    // 🔎 (ordem do dono, 01/12/2026) a tela do código mostra PRA ONDE foi (e-mail mascarado) — quem cadastrou o e-mail errado percebe na hora.
+    // Pedir de novo rápido demais (cooldown) leva pra mesma tela dizendo que o código já foi mandado (v237q: nunca fingir envio novo).
+    _agRecDestino=d.destino||"";_agRecMsg=d.cooldown&&d.msg?d.msg:"";
     agRender("recuperar",{fase:"codigo"});
-    // 🚨 v237q (URGENTE, 20/09/2026): antes, pedir de novo rápido demais
-    // mostrava a MESMA tela de "enviado" sem avisar que nada novo foi
-    // mandado — a pessoa ficava esperando um e-mail que não vinha, achando
-    // o site quebrado. Servidor agora avisa (cooldown:true) — mostra aqui.
-    if(d.cooldown&&d.msg)setTimeout(()=>toast(d.msg),300);
-  }catch(e){showErr("⚠️ "+e.message);if(btn){btn.disabled=false;btn.innerHTML='Enviar código <i class="ti ti-send"></i>';}}
+  }catch(e){
+    showErr("⚠️ "+e.message);
+    if(btn){btn.disabled=false;btn.innerHTML='Enviar código <i class="ti ti-send"></i>';}
+    // cada erro já indica o próximo passo: conta que não existe → criar conta / sem e-mail ou falha de envio → suporte
+    if(err&&e.motivo){
+      _agMarcaCampo("#ag-r-email",["conta_inexistente","vazio","typo","formato","espaco"].includes(e.motivo));
+      const row=document.createElement("div");row.style.cssText="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px";
+      const add=(t,fn)=>{const b=document.createElement("button");b.type="button";b.className="ag-link";b.textContent=t;b.onclick=fn;row.appendChild(b);};
+      if(e.motivo==="conta_inexistente")add("Criar minha conta grátis",()=>{_agIntent='signup';agRender('signup');});
+      if(e.sugestao)add("Usar "+e.sugestao,()=>{if(inp){inp.value=e.sugestao;agRecEnviar();}});
+      if(e.suporte)add("Falar com o suporte no WhatsApp",()=>window.open(WA_SUPORTE,"_blank","noopener"));
+      if(row.childNodes.length)err.appendChild(row);
+    }
+  }
 }
 async function agRecRedefinir(){
   const c=g("#ag-r-code"),p=g("#ag-r-pass"),btn=g("#ag-submit"),err=g("#ag-err");
   const codigo=(c?c.value:"").replace(/\D/g,""),nova=p?p.value:"";
   const showErr=m=>{if(err){err.style.display="block";err.textContent=m;}};
   if(err)err.style.display="none";
-  if(codigo.length!==6){showErr("⚠️ Digite os 6 dígitos do código.");return;}
-  if(nova.length<8){showErr("⚠️ A nova senha precisa ter pelo menos 8 caracteres.");return;}
+  const nova2=(g("#ag-r-pass2")||{}).value||"";
+  ["#ag-r-code","#ag-r-pass","#ag-r-pass2"].forEach(s=>_agMarcaCampo(s,false));
+  if(codigo.length!==6){showErr("⚠️ Digite os 6 dígitos do código que chegou no seu e-mail.");_agMarcaCampo("#ag-r-code",true);if(c)c.focus();return;}
+  if(nova.length<8){showErr("⚠️ A nova senha precisa ter pelo menos 8 caracteres.");_agMarcaCampo("#ag-r-pass",true);if(p)p.focus();return;}
+  if(nova!==nova2){showErr("⚠️ As duas senhas não são iguais. Digite de novo.");_agMarcaCampo("#ag-r-pass2",true);const p2=g("#ag-r-pass2");if(p2)p2.focus();return;}
   if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span> Redefinindo…';}
   try{
-    const r=await fetch("/api/senha/redefinir",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({identificador:_agRecId,codigo,novaSenha:nova})});
+    const r=await fetch("/api/senha/redefinir",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({identificador:_agRecId,codigo,novaSenha:nova,confirmaSenha:nova2})});
     const d=await _agReadJson(r);
-    if(!r.ok)throw new Error(d.error||"Não foi possível redefinir.");
+    if(!r.ok){const er=new Error(d.error||"Não foi possível redefinir.");er.campo=d.campo||"";er.motivo=d.motivo||"";er.suporte=!!d.suporte;throw er;}
     _agUser=d.username||_agUser;
     agRender("login");
     const e2=g("#ag-err");if(e2){e2.style.display="block";e2.style.background="rgba(16,185,129,.12)";e2.style.borderColor="rgba(16,185,129,.4)";e2.style.color="#6ee7b7";e2.textContent="✅ Senha redefinida! Seu usuário é "+(d.username||_agUser)+". Entre com a senha nova.";}
-  }catch(e){showErr("⚠️ "+e.message);if(btn){btn.disabled=false;btn.innerHTML='Redefinir senha <i class="ti ti-check"></i>';}}
+  }catch(e){
+    showErr("⚠️ "+e.message);
+    if(btn){btn.disabled=false;btn.innerHTML='Redefinir senha <i class="ti ti-check"></i>';}
+    _agFocaCampo(e.campo,{codigo:"#ag-r-code",novaSenha:"#ag-r-pass",confirmaSenha:"#ag-r-pass2"});
+    // código expirado/cancelado/inexistente: o próximo passo é pedir outro — 1 toque
+    if(err&&(e.motivo==="codigo_expirado"||e.motivo==="codigo_cancelado")){
+      const b=document.createElement("button");b.type="button";b.className="ag-link";b.style.cssText="display:block;margin-top:8px";b.textContent="Enviar um código novo";b.onclick=()=>agRender("recuperar");err.appendChild(b);
+    }
+  }
 }
 async function agSubmitLogin(){
   if(_agBusy)return;
@@ -685,16 +775,25 @@ async function agSubmitLogin(){
   try{
     const r=await fetch("/api/login",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password:senha})});
     const d=await _agReadJson(r);
-    if(!r.ok)throw new Error(d.error||"Usuário ou senha inválidos.");
+    if(!r.ok){const er=new Error(d.error||"Não foi possível entrar. Tente de novo.");er.motivo=d.motivo||"";throw er;}
     gaEvent("login",{method:"password"});
     location.reload();
   }catch(e){
     _agBusy=false;
     if(btn){btn.disabled=false;btn.innerHTML='Entrar <i class="ti ti-arrow-right"></i>';}
-    // 🔑 v965: senha errada é o caso nº1 de quem "perdeu a conta" — a mensagem já aponta o caminho
-    // (o link fica logo acima do botão Entrar), em vez de a pessoa tentar a mesma senha de novo.
+    // 🔎 (ordem do dono, 01/12/2026) o servidor agora diz QUAL foi o erro: conta que não existe × senha incorreta — e a tela leva
+    // a pessoa direto pro caminho certo (criar conta / recuperar senha), com o campo errado destacado.
     const _m=e.message||"Não foi possível entrar. Tente de novo.";
-    showErr("⚠️ "+_m+(/inválid/i.test(_m)?" Esqueceu a senha? Toque em “Esqueci minha senha”.":""));
+    showErr("⚠️ "+_m);
+    _agMarcaCampo("#ag-l-user",e.motivo==="conta_inexistente");_agMarcaCampo("#ag-l-pass",e.motivo==="senha_incorreta");
+    if(err&&(e.motivo==="conta_inexistente"||e.motivo==="senha_incorreta")){
+      const row=document.createElement("div");row.style.cssText="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px";
+      const add=(t,fn)=>{const b=document.createElement("button");b.type="button";b.className="ag-link";b.textContent=t;b.onclick=fn;row.appendChild(b);};
+      if(e.motivo==="conta_inexistente"){add("Criar minha conta grátis",()=>{_agIntent='signup';agRender('signup');});add("Esqueci meu usuário — entrar com o Gmail",()=>{const i=g("#ag-l-user");if(i){i.value="";i.focus();}});}
+      else add("Esqueci minha senha",()=>agIrRecuperar());
+      err.appendChild(row);
+    }
+    if(e.motivo==="senha_incorreta"&&pEl){pEl.select();pEl.focus();}else if(e.motivo==="conta_inexistente"&&uEl){uEl.focus();}
   }
 }
 function agSubmitSignup(){
@@ -706,14 +805,26 @@ function agSubmitSignup(){
   const err=g("#ag-err");
   const showErr=(m,sel)=>{if(err){err.style.display="block";err.textContent=m;}const e=sel?g(sel):null;if(e){e.focus();try{e.scrollIntoView({block:"center",behavior:"smooth"});}catch(x){}}};
   if(err)err.style.display="none";
-  if(!nome||!sobrenome){showErr("⚠️ Preencha nome e sobrenome.",!nome?"#ag-s-nome":"#ag-s-sobrenome");return;}
-  if(!cidade||!estado||!pais){showErr("⚠️ Preencha cidade, estado e país.",!cidade?"#ag-s-cidade":!estado?"#ag-s-estado":"#ag-s-pais");return;}
-  if(whatsapp.replace(/\D/g,"").length<10){showErr("⚠️ WhatsApp com DDD, só números (ex.: 11999999999).","#ag-s-whats");return;}
-  if(!_agIsGmail(email)){showErr("⚠️ Digite um Gmail válido (…@gmail.com).","#ag-s-email");return;}
-  if(!_agEmailOk||email!==_agEmailSentTo||!_agEmailToken){showErr("⚠️ Confirme seu e-mail primeiro: clique em \"Enviar verificação\" e digite o código que chegou no seu Gmail.","#ag-s-email");return;}
-  if(!/^[a-z0-9_.]{3,30}$/.test(username)){showErr("⚠️ Nome de usuário: 3 a 30 letras, números, ponto ou underline — sem espaço, sem @.","#ag-s-user");return;}
-  if(senha.length<8){showErr("⚠️ A senha precisa ter pelo menos 8 caracteres.","#ag-s-pass");return;}
-  const payload={username,password:senha,nome,sobrenome,cidade,estado,pais,whatsapp,email,emailToken:_agEmailToken};
+  ["#ag-s-nome","#ag-s-sobrenome","#ag-s-cidade","#ag-s-estado","#ag-s-pais","#ag-s-whats","#ag-s-email","#ag-s-user","#ag-s-pass","#ag-s-pass2"].forEach(s=>_agMarcaCampo(s,false));
+  const falha=(m,sel)=>{_agMarcaCampo(sel,true);showErr("⚠️ "+m,sel);};
+  if(!nome){falha("Preencha o seu nome.","#ag-s-nome");return;}
+  if(!sobrenome){falha("Preencha o seu sobrenome.","#ag-s-sobrenome");return;}
+  if(!cidade){falha("Preencha a sua cidade.","#ag-s-cidade");return;}
+  if(!estado){falha("Preencha o seu estado (ex.: SP).","#ag-s-estado");return;}
+  if(!pais){falha("Preencha o seu país.","#ag-s-pais");return;}
+  if(whatsapp.replace(/\D/g,"").length<10){falha("WhatsApp inválido: informe com DDD, só números (ex.: 11999999999) — faltam dígitos.","#ag-s-whats");return;}
+  const _an=_agAnalisaGmail(email);
+  if(!_an.ok){agEmailBlur();falha(_an.motivo,"#ag-s-email");return;}
+  if(!_agEmailOk||email!==_agEmailSentTo||!_agEmailToken){falha("Confirme seu e-mail primeiro: clique em \"Enviar verificação\" e digite o código que chegou no seu Gmail.","#ag-s-email");return;}
+  if(!/^[a-z0-9_.]{3,30}$/.test(username)){
+    const m=username.length<3?"O nome de usuário precisa ter pelo menos 3 caracteres.":username.length>30?"O nome de usuário pode ter no máximo 30 caracteres.":username.includes("@")?"O nome de usuário não pode ter @ — ele é diferente do e-mail (ex.: joaosilva).":/\s/.test(username)?"O nome de usuário não pode ter espaço (use ponto ou underline, ex.: joao.silva).":"Use só letras minúsculas, números, ponto ou underline no nome de usuário (sem acento nem símbolo).";
+    falha(m,"#ag-s-user");return;
+  }
+  if(_agUserOk===false){falha("Esse nome de usuário não está disponível. Escolha outro.","#ag-s-user");return;}
+  if(senha.length<8){falha("A senha precisa ter pelo menos 8 caracteres.","#ag-s-pass");return;}
+  const senha2=(g("#ag-s-pass2")||{}).value||"";
+  if(senha!==senha2){falha("As duas senhas não são iguais. Digite de novo.","#ag-s-pass2");return;}
+  const payload={username,password:senha,confirmaSenha:senha2,nome,sobrenome,cidade,estado,pais,whatsapp,email,emailToken:_agEmailToken};
   const btn=g("#ag-submit");
   const doSubmit=async()=>{
     _agBusy=true;
@@ -721,7 +832,7 @@ function agSubmitSignup(){
     try{
       const r=await fetch("/api/cadastro",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
       const d=await _agReadJson(r);
-      if(!r.ok)throw new Error(d.error||"Erro ao criar conta.");
+      if(!r.ok){const er=new Error(d.error||"Erro ao criar conta.");er.campo=d.campo||"";throw er;}
       try{ localStorage.setItem("h2bLastUser",username); sessionStorage.setItem("h2bNovaConta","1"); }catch(e){}
       gaEvent("sign_up",{method:"password"});
       location.reload();
@@ -729,6 +840,7 @@ function agSubmitSignup(){
       _agBusy=false;
       if(btn){btn.disabled=false;btn.innerHTML='Criar minha conta <i class="ti ti-arrow-right"></i>';}
       showErr("⚠️ "+(e.message||"Não foi possível criar a conta. Tente de novo."));
+      _agFocaCampo(e.campo,{nome:"#ag-s-nome",sobrenome:"#ag-s-sobrenome",cidade:"#ag-s-cidade",estado:"#ag-s-estado",pais:"#ag-s-pais",whatsapp:"#ag-s-whats",email:"#ag-s-email",username:"#ag-s-user",password:"#ag-s-pass",confirmaSenha:"#ag-s-pass2"});
     }
   };
   showTerms(doSubmit);

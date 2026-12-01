@@ -7759,10 +7759,67 @@ function _recoveryEmail(u) {
   const c = String(u && u.emailContato || "").trim().toLowerCase(); if (c.includes("@")) return c;
   const k = String(u && u.email || "").trim().toLowerCase(); return k.includes("@") ? k : null;
 }
+// Diz EXATAMENTE o que está errado no nome de usuário (cadastro e checagem ao vivo usam esta mesma função).
+function _msgUsuarioInvalido(u) {
+  const s = String(u || "");
+  if (s.length < 3) return "O nome de usuário precisa ter pelo menos 3 caracteres.";
+  if (s.length > 30) return "O nome de usuário pode ter no máximo 30 caracteres.";
+  if (s.includes("@")) return "O nome de usuário não pode ter @ — ele é diferente do e-mail (ex.: joaosilva).";
+  if (/\s/.test(s)) return "O nome de usuário não pode ter espaço (use ponto ou underline, ex.: joao.silva).";
+  return "Use só letras minúsculas, números, ponto ou underline no nome de usuário (sem acento nem símbolo).";
+}
+// m***@gmail.com — mostra PRA ONDE o código foi sem expor o e-mail inteiro (a pessoa nota se cadastrou o errado).
+function _mascaraEmail(e) {
+  const m = String(e || "").trim().toLowerCase().match(/^([^@]+)@(.+)$/); if (!m) return "";
+  const l = m[1]; return (l.length <= 3 ? l[0] : l.slice(0, 2)) + "***@" + m[2];
+}
+// 📮 Análise do Gmail digitado (cadastro e recuperação): em vez de "inválido", diz O QUE a pessoa errou — ordem do dono (01/12/2026): muita
+// gente digita e-mail que não existe e acha que o site não funciona. Gmail real: 6–30 caracteres só com letras, números e pontos (sem ponto
+// no começo/fim/duplo); "+tag" é permitido. A MESMA regra roda no front (_agAnalisaGmail) pra avisar enquanto a pessoa digita.
+const _TYPOS_GMAIL = new Set(["gmial.com", "gmai.com", "gmal.com", "gmail.co", "gmail.con", "gmail.cm", "gmail.om", "gmaill.com", "gamil.com", "gnail.com", "gmail.com.br", "gmailcom", "gmeil.com", "gmail.comm", "gmail.coom", "gmaul.com", "gimail.com", "hmail.com", "gmail.vom", "gmail.xom", "gmail.cim", "gmil.com", "gemail.com", "gmail.ccom", "gmail.copm"]);
+function _analisaGmail(raw) {
+  const e = String(raw || "").trim().toLowerCase();
+  if (!e) return { ok: false, codigo: "vazio", motivo: "Digite o seu Gmail." };
+  if (/\s/.test(e)) return { ok: false, codigo: "espaco", motivo: "O e-mail não pode ter espaço. Confira o que você digitou." };
+  const p = e.split("@");
+  if (p.length < 2) return { ok: false, codigo: "formato", motivo: "Faltou o @ no e-mail (ex.: seunome@gmail.com)." };
+  if (p.length > 2 || !p[0] || !p[1]) return { ok: false, codigo: "formato", motivo: "Esse e-mail está com o formato errado (ex.: seunome@gmail.com)." };
+  const loc = p[0], dom = p[1];
+  if (dom !== "gmail.com" && dom !== "googlemail.com") {
+    if (_TYPOS_GMAIL.has(dom)) return { ok: false, codigo: "typo", sugestao: loc + "@gmail.com", motivo: `“@${dom}” parece erro de digitação. Você quis dizer ${loc}@gmail.com?` };
+    return { ok: false, codigo: "dominio", motivo: `O H2BApply só aceita Gmail (…@gmail.com) e você digitou @${dom.slice(0, 40)}. É pelo Gmail que o site envia suas candidaturas — se ainda não tem um, crie grátis em gmail.com.` };
+  }
+  const base = loc.split("+")[0];
+  if (base.length < 6 || base.length > 30) return { ok: false, codigo: "tamanho", motivo: "Esse Gmail não existe: o Gmail tem de 6 a 30 caracteres antes do @. Confira se digitou certo." };
+  if (!/^[a-z0-9.]+$/.test(base)) return { ok: false, codigo: "caracteres", motivo: "Esse Gmail não existe: o Gmail só aceita letras, números e pontos (sem _ , - ou acentos). Confira se digitou certo." };
+  if (base.startsWith(".") || base.endsWith(".") || base.includes("..")) return { ok: false, codigo: "pontos", motivo: "Esse Gmail não existe: o ponto não pode ficar no começo, no fim nem aparecer dois seguidos. Confira se digitou certo." };
+  return { ok: true, email: e };
+}
 // Alerta pros admins (Central de eventos) quando a recuperação NÃO consegue
 // entregar — antes o envio era fire-and-forget e a falha virava só um
 // console.warn: a pessoa via "código enviado" pra sempre e ninguém sabia.
 // Throttle por tipo+chave pra uma falha repetida não inundar a Central.
+// 📊 contadores da recuperação de senha desde o último reinício (só RAM, 6 números) — o painel Notificações mostra: se "falhas" sobe, a
+// pessoa está pedindo código e NÃO está recebendo.
+const _senhaStats = { ok: 0, falhas: 0, semEmail: 0, ultimoOkEm: 0, ultimaFalhaEm: 0, ultimaFalha: "" };
+// 🩺 sentinela da conta de e-mail do site (usuários relatam "não recebo o código"): a conta pode estar "conectada" e o Google já ter
+// derrubado o token (troca de senha, permissão removida, client OAuth novo). Antes ninguém sabia até alguém reclamar. Agora o token é
+// RENOVADO de verdade no boot e a cada 3h; se falhar, avisa na Central de eventos (e acende a pílula do admin) — nunca em silêncio.
+// Não roda no npm test.
+async function _notifSaudeTick() {
+  try {
+    const st = NOTIF.status();
+    if (!st.email) { _senhaAlerta("notif_sem_conta", "global", "🚨 Nenhuma conta de e-mail do site conectada — código de cadastro e de RECUPERAÇÃO DE SENHA não saem. Conecte em Admin → Operação → Notificações.", "error", 6 * 3600_000); return; }
+    if (st.rtInvalid) { _senhaAlerta("notif_token", "global", "🚨 A conta de e-mail do site perdeu a permissão do Google — códigos de recuperação de senha NÃO saem. Reconecte em Admin → Operação → Notificações.", "error", 6 * 3600_000); return; }
+    await NOTIF.accessToken();
+  } catch (e) {
+    _senhaAlerta("notif_token", "global", "🚨 A conta de e-mail do site não consegue renovar o acesso ao Gmail (" + String(e.message || e).slice(0, 120) + ") — códigos de recuperação de senha podem NÃO sair. Confira/reconecte em Admin → Operação → Notificações.", "error", 6 * 3600_000);
+  }
+}
+if (!process.env.TEST_LOGIN_TOKEN) {
+  const _t1 = setTimeout(_notifSaudeTick, 45_000); if (_t1.unref) _t1.unref();
+  const _t2 = setInterval(_notifSaudeTick, 3 * 3600_000); if (_t2.unref) _t2.unref();
+}
 const _senhaAlertaVisto = new Map();
 function _senhaAlerta(tipo, chave, msg, level = "warn", janelaMs = 30 * 60_000) {
   try {
@@ -8775,7 +8832,7 @@ ul li{margin-bottom:6px}
   if(pathname==="/api/admin/notificacoes/status"&&req.method==="GET"){
     const s=getSess(req);if(!s?.user_email)return json(res,401,{error:"Não autenticado"});
     const p=getUser(s.user_email);if(!isAdminVip(p))return json(res,403,{error:"Não autorizado"});
-    return json(res,200,{ok:true,...NOTIF.status(),destinatarios:_notifDestinatarios(),oauthConfigurado:CONFIGURADO_OAUTH(),meuEmail:s.user_email,redirectUri:_oauthBase(req)+"/oauth/callback"});
+    return json(res,200,{ok:true,...NOTIF.status(),recuperacao:{..._senhaStats},destinatarios:_notifDestinatarios(),oauthConfigurado:CONFIGURADO_OAUTH(),meuEmail:s.user_email,redirectUri:_oauthBase(req)+"/oauth/callback"});
   }
   if(pathname==="/api/admin/notificacoes/desconectar"&&req.method==="POST"){
     const s=getSess(req);if(!s?.user_email)return json(res,401,{error:"Não autenticado"});
@@ -9807,7 +9864,7 @@ filtrar();
     try{
       const d=JSON.parse((await readBody(req))||"{}");
       const email=String(d.email||"").trim().toLowerCase();
-      if(!_isGmail(email))return json(res,400,{error:"Use um Gmail válido (…@gmail.com) — é por ele que o site envia suas candidaturas."});
+      {const an=_analisaGmail(email);if(!an.ok)return json(res,400,{error:an.motivo,campo:"email",motivo:an.codigo,sugestao:an.sugestao||null});}
       if(_gmailJaTemConta(email))return json(res,409,{error:"Já existe uma conta com esse e-mail. Entre com seu usuário ou use \"Esqueci minha senha\"."});
       // 🔐 v176 (dono, 13/09/2026 — "quando o sistema identificar meu e-mail
       // que é de adm ele não pede verificação... desativa o código pra esse
@@ -9852,130 +9909,91 @@ filtrar();
       return json(res,200,{ok:true,email,token:r.token});
     }catch(e){return json(res,400,{error:"Corpo inválido: "+e.message});}
   }
-  // ══ 🔑 v175 — RECUPERAÇÃO DE SENHA pelo e-mail cadastrado ══
-  // Resposta GENÉRICA no envio (nunca revela se o e-mail tem conta); o
-  // código só sai se a conta existir. Redefinir exige código válido, senha
-  // ≥8 e derruba todas as sessões antigas daquela conta.
+  // ══ 🔑 RECUPERAÇÃO DE SENHA pelo e-mail cadastrado — respostas CLARAS (ordem do dono, 01/12/2026: "tem muita gente que digita coisa
+  // errada e acha que o programa não funciona... tem que avisar o usuário que ele errou"). Como Google, Instagram e Netflix fazem: conta que
+  // não existe → diz; conta sem e-mail → diz e manda pro suporte; código enviado → mostra PRA ONDE foi (e-mail mascarado, pra pessoa notar se
+  // cadastrou o errado). Troca CONSCIENTE da anti-enumeração antiga (v237m/v335, resposta idêntica pra qualquer um): clareza pro usuário
+  // ganhou; o risco fica contido pelos tetos por IP (40/h aqui, 20/15min no login), por e-mail (60s entre envios, 3 a cada 15min) e pelo
+  // fato de o cadastro já dizer "já existe conta com esse e-mail" desde sempre. Redefinir exige código válido, senha ≥8 e derruba as sessões.
   if(pathname==="/api/senha/enviar-codigo"&&req.method==="POST"){
     const _ip=_clientIp(req);
-    // 📶 v965: 10/h por IP era pouco — rede móvel brasileira (CGNAT) e Wi-Fi de
-    // alojamento/escritório fazem DEZENAS de pessoas dividirem o MESMO IP, e a
-    // 11ª pessoa levava "Aguarde 1 hora" sem culpa nenhuma. O que protege a
-    // caixa de cada pessoa são os limites POR E-MAIL (60s entre envios, 3 a
-    // cada 15min, no cooldown abaixo e no mod-notif) — o IP só barra varredura.
-    if(rateLimit("senhacod_"+_ip,40,3600_000))return json(res,429,{error:"Muitos pedidos vindos desta rede. Aguarde um pouco e tente de novo — ou chame o suporte no WhatsApp."});
-    // 🚨 v237m (achado de auditoria — Média, auth): a anti-enumeração desta
-    // rota era ILUSÓRIA. O comentário já dizia "mesmo tempo de resposta —
-    // sem enumeração", mas só o ramo SEM conta esperava um floor fixo de
-    // 400ms — o ramo COM conta fazia um `await NOTIF.sendMail(...)` de
-    // VERDADE (chamada de rede real pro Gmail, normalmente MAIS lenta que
-    // 400ms) antes de responder, e ainda por cima podia devolver um 429
-    // (rate-limit por e-mail) ou um 502 (falha no envio) — 2 status codes
-    // que só existiam nesse ramo. Cronometrar a resposta, ou só olhar o
-    // status, dava pra descobrir se um e-mail tem conta — o oposto do que
-    // a régua 13d/13e (gmail.send-only, nunca lê inbox pra confirmar nada)
-    // já tinha decidido que este site NUNCA revela.
-    // Corrigido: o e-mail agora sai em FIRE-AND-FORGET (nunca aguardado) —
-    // nem o tempo de rede do envio nem uma falha dele chegam a influenciar
-    // a resposta HTTP; o rate-limit por e-mail continua valendo pra
-    // proteger a caixa de quem tem conta, só que em silêncio (nunca vira
-    // um 429 visível). TODO caminho cai no MESMO floor de 400ms e na MESMA
-    // resposta genérica — sem conta, com conta, ou rate-limitado, é tudo
-    // idêntico pra quem está do outro lado da rede.
-    //
-    // 🚨🚨 v237q (URGENTE, ordem do dono, 20/09/2026 — usuário real sem
-    // receber o código): o v237m criou um efeito colateral sério. O
-    // rate-limit por e-mail (NOTIF.podeEnviar — só existe pra conta REAL,
-    // porque só é alimentado dentro do `if(u&&...)`) ficou 100% silencioso.
-    // Se a pessoa clicasse "reenviar" antes de passar o cooldown (60s) ou
-    // depois de esgotar as 3 tentativas em 15min — o MAIS PROVÁVEL de
-    // acontecer com alguém ansioso porque o 1º e-mail está demorando —
-    // NENHUM código novo era gerado/enviado, mas a tela seguia dizendo
-    // "o código chegou lá" toda vez, sem avisar "espera, já mandei um".
-    // A pessoa via a MESMA mensagem de sucesso indefinidamente e nunca
-    // recebia nada, achando o site quebrado.
-    // Correção: um cooldown por E-MAIL DIGITADO (nunca por conta — aplicado
-    // ANTES de checar se a conta existe, então é idêntico pra e-mail real
-    // ou inventado, sem reabrir a enumeração) usa o `rateLimit()` genérico
-    // (2 janelas: 1/60s e 3/15min, mesmos números de sempre) pra decidir se
-    // ESTE pedido é um reenvio rápido demais — e, se for, a resposta diz
-    // isso com clareza (mesma resposta pra QUALQUER e-mail, exista conta ou
-    // não) em vez de fingir sucesso mudo.
-    const _t0=Date.now();
+    // 📶 v965: rede móvel brasileira (CGNAT) divide o MESMO IP entre dezenas de pessoas — o IP só barra varredura; o que protege a caixa de
+    // cada pessoa são os limites POR E-MAIL (podeEnviar abaixo e mod-notif).
+    if(rateLimit("senhacod_"+_ip,40,3600_000))return json(res,429,{error:"Muitos pedidos vindos desta rede. Aguarde um pouco e tente de novo — ou chame o suporte no WhatsApp.",motivo:"ip",suporte:true});
     try{
       const d=JSON.parse((await readBody(req))||"{}");
       // v965: aceita USUÁRIO ou E-MAIL (front antigo em cache ainda manda `email`).
-      const ident=_identRecuperacao(d.identificador||d.email||d.username);
-      if(!ident)return json(res,400,{error:"Digite o seu nome de usuário ou o e-mail cadastrado."});
+      const bruto=String(d.identificador||d.email||d.username||"").trim();
+      const ident=_identRecuperacao(bruto);
+      if(!ident)return json(res,400,{error:"Digite o seu nome de usuário ou o e-mail que você cadastrou.",campo:"identificador",motivo:"vazio"});
+      // erro de DIGITAÇÃO óbvio no e-mail (faltou @, gmail.con, espaço…) é apontado antes de procurar conta
+      const an=ident.includes("@")?_analisaGmail(ident):null;
+      if(an&&!an.ok&&["typo","formato","espaco"].includes(an.codigo))return json(res,400,{error:an.motivo,campo:"identificador",motivo:an.codigo,sugestao:an.sugestao||null});
+      const u=_findUserByLogin(ident);
+      // conta admin NUNCA recebe código (isAdminVip cobre os 2 formatos) — pra quem pergunta é "não encontrada"
+      if(!u||isAdminVip(u)){
+        const dica=!ident.includes("@")?" Confira o nome de usuário — ou tente com o Gmail que você cadastrou.":(an&&an.codigo==="dominio"?" Lembre: o H2BApply só aceita Gmail (…@gmail.com).":" Confira se digitou certo — ou tente com o seu nome de usuário.");
+        return json(res,404,{error:`Não encontramos nenhuma conta com “${bruto.replace(/[\u0000-\u001f<>"]/g,"").slice(0,60)}”.${dica} Se você ainda não tem conta, crie uma grátis.`,motivo:"conta_inexistente",campo:"identificador"});
+      }
       if(!NOTIF.conectada()){
         _senhaAlerta("recuperacao_fora_do_ar","global","🚨 Alguém pediu recuperação de senha mas a conta de notificações (e-mail do site) está DESCONECTADA — ninguém consegue receber código. Reconecte em Admin → Notificações.","error");
-        return json(res,503,{error:"A recuperação por e-mail está temporariamente indisponível. Chame o suporte no WhatsApp."});
+        return json(res,503,{error:"A recuperação por e-mail está temporariamente indisponível. Chame o suporte no WhatsApp.",motivo:"fora_do_ar",suporte:true});
       }
-      // v237q: cooldown UNIFORME por identificador digitado — roda pra QUALQUER
-      // valor (com conta ou sem), então nunca vira sinal de enumeração.
-      const _cd60=rateLimit("senhacd60_"+ident,1,60_000);
-      const _cd15=rateLimit("senhacd15_"+ident,3,900_000);
-      if(_cd60||_cd15){
-        const _falta0=400-(Date.now()-_t0);
-        if(_falta0>0)await new Promise(r=>setTimeout(r,_falta0));
-        return json(res,200,{ok:true,cooldown:true,
-          msg:_cd15?"Muitos pedidos de código pra essa conta. Aguarde alguns minutos antes de tentar de novo (confira também o spam).":"Se você já pediu um código, aguarde 1 minuto antes de pedir outro (confira também a caixa de spam)."});
+      const dest=_recoveryEmail(u);
+      if(!dest){
+        // Conta sem NENHUM e-mail (cadastro de antes do v175): o código não tem pra onde ir. O admin vê o selo "🔑 pediu senha nova (sem
+        // e-mail)" na lista de Usuários (pediuSenhaSemEmail, lido da linha do tempo) e destrava pelo 🔑. Throttle de 6h na Central e na linha
+        // do tempo: pedido repetido nunca enche o anel de 40 eventos e apaga o diagnóstico de autenticação do Google.
+        _senhaStats.semEmail++;
+        if(_senhaAlerta("recuperacao_sem_email",u.email,`Pediu recuperação de senha mas a conta não tem e-mail cadastrado — definir senha nova em Admin → Usuários → 🔑 (@${u.email})`,"warn",6*3600_000))
+          _authEvent(u.email,"senha_sem_email","Pediu recuperação de senha, mas a conta não tem e-mail cadastrado — só o suporte destrava (Admin → Usuários → 🔑)");
+        return json(res,422,{error:"Achamos a sua conta, mas ela não tem e-mail cadastrado — por isso não dá pra mandar o código. Fale com o suporte no WhatsApp que a gente libera o seu acesso.",motivo:"sem_email",suporte:true});
       }
-      const u=_findUserByLogin(ident);
-      // 🚨 v177-FIX (auditoria 14/09/2026, ALTA): conta admin NUNCA recebe código
-      // — isAdminVip(u) cobre os 2 formatos (chave Gmail real OU username reservado).
-      if(u&&!isAdminVip(u)){
-        const dest=_recoveryEmail(u);
-        if(!dest){
-          // Conta sem NENHUM e-mail (cadastro de antes do v175): o código não tem
-          // pra onde ir. A resposta segue genérica (anti-enumeração); o admin vê o
-          // selo "🔑 pediu senha nova (sem e-mail)" na lista de Usuários (campo
-          // pediuSenhaSemEmail, lido da linha do tempo da conta) e destrava pelo 🔑.
-          // Throttle de 6h nos DOIS (Central e linha do tempo): pedido anônimo repetido nunca enche o
-          // anel de 40 eventos da conta e apaga o diagnóstico de autenticação do Google.
-          if(_senhaAlerta("recuperacao_sem_email",u.email,`Pediu recuperação de senha mas a conta não tem e-mail cadastrado — definir senha nova em Admin → Usuários → 🔑 (@${u.email})`,"warn",6*3600_000))
-            _authEvent(u.email,"senha_sem_email","Pediu recuperação de senha, mas a conta não tem e-mail cadastrado — só o suporte destrava (Admin → Usuários → 🔑)");
-        }else if(NOTIF.podeEnviar("senha",dest).ok){
-          // O código nasce amarrado ao E-MAIL DE DESTINO (não ao que foi digitado):
-          // usuário e e-mail da mesma conta compartilham 1 código e 1 teto de
-          // envios — digitar os dois nunca dobra o spam na caixa da pessoa.
-          const c=NOTIF.gerarCodigo("senha",dest);
-          const tpl=NOTIF.templateCodigoSenha({codigo:c.codigo});
-          NOTIF.sendMail({to:dest,subject:tpl.subject,text:tpl.text,tipo:"codigo_senha"})
-            .catch(e=>{
-              console.warn("[senha/enviar-codigo] falha no envio (resposta segue genérica, anti-enumeração):",e.message);
-              _authEvent(u.email,"senha_codigo_nao_enviado","O código de recuperação NÃO saiu: "+String(e.message||e).slice(0,160));
-              _senhaAlerta("recuperacao_envio_falhou","global","🚨 O código de recuperação de senha NÃO foi entregue ("+String(e.message||e).slice(0,120)+") — confira Admin → Notificações (conta de e-mail do site).","error");
-            });
-        }
+      const masc=_mascaraEmail(dest);
+      const pode=NOTIF.podeEnviar("senha",dest);
+      if(!pode.ok){
+        // o código JÁ foi mandado há pouco: leva a pessoa pra tela de digitar (ok:true) em vez de um beco sem saída
+        if(pode.motivo==="aguarde")return json(res,200,{ok:true,cooldown:true,destino:masc,segundos:pode.segundos,msg:`Já enviamos um código para ${masc} agora há pouco. Use o mais recente (olhe também Spam e Promoções) ou aguarde ${pode.segundos}s para pedir outro.`});
+        return json(res,429,{error:`Já foram pedidos muitos códigos para ${masc}. Tente de novo em ${Math.ceil(pode.segundos/60)} min — e olhe o Spam/Promoções desse e-mail.`,motivo:"limite",segundos:pode.segundos,destino:masc,suporte:true});
       }
-      const _falta=400-(Date.now()-_t0);
-      if(_falta>0)await new Promise(r=>setTimeout(r,_falta));
-      return json(res,200,{ok:true,msg:"Se existir uma conta com esse usuário ou e-mail, o código foi enviado para o e-mail cadastrado nela. Vale 5 minutos. Se você já pediu um agora há pouco, use o código mais recente ou aguarde alguns minutos pra pedir outro."});
+      // O código nasce amarrado ao E-MAIL DE DESTINO (não ao digitado): usuário e e-mail da mesma conta compartilham 1 código e 1 teto.
+      const c=NOTIF.gerarCodigo("senha",dest);
+      const tpl=NOTIF.templateCodigoSenha({codigo:c.codigo});
+      const _mail={to:dest,subject:tpl.subject,text:tpl.text,tipo:"codigo_senha"};
+      try{
+        // AGUARDA o envio (antes era fire-and-forget): se falhar, a pessoa SABE — nunca "enviado" de mentira. 1 nova tentativa em falha passageira.
+        try{await NOTIF.sendMail(_mail);}
+        catch(e1){console.warn("[senha/enviar-codigo] 1ª tentativa falhou, tentando de novo:",e1.message);await new Promise(r=>setTimeout(r,process.env.TEST_LOGIN_TOKEN?20:2500));await NOTIF.sendMail(_mail);}
+        _senhaStats.ok++;_senhaStats.ultimoOkEm=Date.now();
+      }catch(e){
+        _senhaStats.falhas++;_senhaStats.ultimaFalhaEm=Date.now();_senhaStats.ultimaFalha=String(e.message||e).slice(0,160);
+        console.warn("[senha/enviar-codigo] falha no envio:",e.message);
+        _authEvent(u.email,"senha_codigo_nao_enviado","O código de recuperação NÃO saiu: "+String(e.message||e).slice(0,160));
+        _senhaAlerta("recuperacao_envio_falhou","global","🚨 O código de recuperação de senha NÃO foi entregue ("+String(e.message||e).slice(0,120)+") — confira Admin → Notificações (conta de e-mail do site).","error");
+        return json(res,502,{error:"Não conseguimos enviar o e-mail agora. Tente de novo em instantes ou fale com o suporte no WhatsApp.",motivo:"envio_falhou",suporte:true});
+      }
+      return json(res,200,{ok:true,destino:masc,expiraEm:c.expiraEm,reenvioEm:c.reenvioEm,msg:`Enviamos um código de 6 dígitos para ${masc}. Vale 5 minutos — olhe também Spam e Promoções.`});
     }catch(e){return json(res,400,{error:"Corpo inválido: "+e.message});}
   }
   if(pathname==="/api/senha/redefinir"&&req.method==="POST"){
-    const _t0r=Date.now();
     const _ip=_clientIp(req);
-    if(rateLimit("senharedef_"+_ip,90,3600_000))return json(res,429,{error:"Muitas tentativas vindas desta rede. Aguarde um pouco."});
+    if(rateLimit("senharedef_"+_ip,90,3600_000))return json(res,429,{error:"Muitas tentativas vindas desta rede. Aguarde um pouco.",motivo:"ip"});
     try{
       const d=JSON.parse((await readBody(req))||"{}");
       const ident=_identRecuperacao(d.identificador||d.email||d.username);
       const nova=String(d.novaSenha||"");
-      if(nova.length<8)return json(res,400,{error:"A nova senha precisa ter pelo menos 8 caracteres."});
-      // v965: a conta sai do que foi digitado (usuário OU e-mail) e o código é
-      // procurado pelo e-mail de DESTINO — a mesma chave em que nasceu. Sem
-      // conta, usa o digitado: o MESMO caminho de "código incorreto".
-      const u0=ident?_findUserByLogin(ident):null;
-      const chave=(u0&&!isAdminVip(u0)&&_recoveryEmail(u0))||ident||"?";
-      // 🔒 v335: simularSeAusente fecha a enumeração — conta sem código some,
-      // até neste código de erro, atrás da MESMA resposta de "código incorreto".
-      const r=NOTIF.confirmarCodigo("senha",chave,d.codigo,{simularSeAusente:true});
-      // piso de 250ms nas FALHAS (o sucesso já paga o scrypt): conta real × inexistente não se separam pelo tempo
-      const _falhaR=async(msg)=>{const f=250-(Date.now()-_t0r);if(f>0)await new Promise(r2=>setTimeout(r2,f));return json(res,400,{error:msg});};
-      if(!r.ok)return _falhaR(r.motivo);
-      const u=u0;
-      if(!u||isAdminVip(u))return _falhaR("Conta não encontrada."); // v177-FIX: mesma régua acima — cobre conta admin dos 2 formatos
+      if(!ident)return json(res,400,{error:"Informe o nome de usuário ou o e-mail da conta.",campo:"identificador"});
+      // cada erro diz O QUE está errado e em qual campo (o front destaca o campo)
+      const codigo=String(d.codigo||"").replace(/\D/g,"");
+      if(codigo.length!==6)return json(res,400,{error:"Digite os 6 dígitos do código que chegou no seu e-mail.",campo:"codigo",motivo:"codigo_formato"});
+      if(nova.length<8)return json(res,400,{error:"A nova senha precisa ter pelo menos 8 caracteres.",campo:"novaSenha",motivo:"senha_curta"});
+      if(d.confirmaSenha!==undefined&&String(d.confirmaSenha)!==nova)return json(res,400,{error:"As duas senhas não são iguais. Digite de novo.",campo:"confirmaSenha",motivo:"senhas_diferentes"});
+      const u=_findUserByLogin(ident);
+      if(!u||isAdminVip(u))return json(res,404,{error:"Não encontramos essa conta. Volte e confira o usuário ou o e-mail digitado.",motivo:"conta_inexistente",campo:"identificador"});
+      const chave=_recoveryEmail(u);
+      if(!chave)return json(res,422,{error:"Essa conta não tem e-mail cadastrado — fale com o suporte no WhatsApp para liberar o acesso.",motivo:"sem_email",suporte:true});
+      const r=NOTIF.confirmarCodigo("senha",chave,codigo,{detalhado:true});
+      if(!r.ok)return json(res,400,{error:r.motivo,campo:"codigo",motivo:r.expirado?"codigo_expirado":r.cancelado?"codigo_cancelado":"codigo_incorreto",expirado:!!r.expirado,cancelado:!!r.cancelado,restantes:r.restantes});
       const {salt,hash}=await _hashPw(nova);
       setUser(u.email,{passwordSalt:salt,passwordHash:hash,passwordChangedAt:Date.now()});
       let _derrubadas=0;for(const sid of Object.keys(sessions)){if(sessions[sid]?.user_email===u.email){delete sessions[sid];_derrubadas++;}}
@@ -10125,6 +10143,16 @@ filtrar();
   // do dono, 13/09/2026: "cadastro precisa ser obrigatoriamente preenchido
   // completo... apenas 1 número de telefone WhatsApp... a pessoa só pode
   // concluir o cadastro depois de verificar o seu email".
+  // ✅ Checagem AO VIVO do nome de usuário no cadastro ("esse já existe?") — a pessoa descobre o erro antes de preencher o resto. Mesmas regras
+  // do /api/cadastro; limitado por IP (enumeração de usuário já era possível pelo 409 do cadastro, então o ganho de clareza compensa).
+  if(pathname==="/api/cadastro/usuario-disponivel"&&req.method==="GET"){
+    if(rateLimit("userdisp_"+_clientIp(req),60,900_000))return json(res,429,{error:"Muitas checagens. Aguarde alguns minutos."});
+    const nome=String(u.searchParams.get("u")||"").trim().toLowerCase();
+    if(!/^[a-z0-9_.]{3,30}$/.test(nome))return json(res,200,{ok:true,disponivel:false,motivo:"usuario_invalido",msg:_msgUsuarioInvalido(nome)});
+    if(isAdminEmail(nome)||ADMIN_RESERVED_USERNAMES.has(nome))return json(res,200,{ok:true,disponivel:false,motivo:"reservado",msg:"Esse nome de usuário é reservado. Escolha outro."});
+    if(getUser(nome))return json(res,200,{ok:true,disponivel:false,motivo:"usuario_existe",msg:"Esse nome de usuário já existe. Escolha outro (ou entre na sua conta)."});
+    return json(res,200,{ok:true,disponivel:true,msg:"Nome de usuário livre ✔"});
+  }
   if(pathname==="/api/cadastro"&&req.method==="POST"){
     const _ip=_clientIp(req);
     if(rateLimit("cadastro_"+_ip,20,900_000))return json(res,429,{error:"Muitas tentativas. Aguarde 15 minutos."});
@@ -10140,15 +10168,21 @@ filtrar();
       const pais=String(d.pais||"").trim().slice(0,60);
       const whatsapp=String(d.whatsapp||"").replace(/[^\d+]/g,"").slice(0,20);
       // Sem @ de propósito — nunca pode colidir com um e-mail real.
-      if(!/^[a-z0-9_.]{3,30}$/.test(username))return json(res,400,{error:"Nome de usuário precisa ter 3 a 30 letras/números/ponto/underline (sem espaço, sem @)."});
+      // 🔎 cada erro traz `campo` (o front destaca o campo errado) e diz O QUE corrigir (ordem do dono, 01/12/2026)
+      if(!/^[a-z0-9_.]{3,30}$/.test(username))return json(res,400,{error:_msgUsuarioInvalido(username),campo:"username",motivo:"usuario_invalido"});
       // 🚨 v172c-SEC: 8 é o mínimo aceitável sem exigir complexidade.
-      if(senha.length<8)return json(res,400,{error:"A senha precisa ter pelo menos 8 caracteres."});
-      if(!nome||!sobrenome)return json(res,400,{error:"Nome e sobrenome são obrigatórios."});
+      if(senha.length<8)return json(res,400,{error:"A senha precisa ter pelo menos 8 caracteres.",campo:"password",motivo:"senha_curta"});
+      if(d.confirmaSenha!==undefined&&String(d.confirmaSenha)!==senha)return json(res,400,{error:"As duas senhas não são iguais. Digite de novo.",campo:"confirmaSenha",motivo:"senhas_diferentes"});
+      if(senha.toLowerCase()===username)return json(res,400,{error:"A senha não pode ser igual ao nome de usuário. Escolha outra.",campo:"password",motivo:"senha_igual_usuario"});
+      if(!nome)return json(res,400,{error:"Preencha o seu nome.",campo:"nome"});
+      if(!sobrenome)return json(res,400,{error:"Preencha o seu sobrenome.",campo:"sobrenome"});
       // Cadastro simples (dono, 09/11/2026): a data de nascimento NÃO é mais exigida. Se um front antigo em cache mandar, é aceita.
       const nascISO=d.dataNascimento?(_parseNasc(d.dataNascimento)||null):null;
-      if(!cidade||!estado||!pais)return json(res,400,{error:"Cidade, estado e país são obrigatórios."});
-      if(whatsapp.replace(/\D/g,"").length<10)return json(res,400,{error:"Informe seu WhatsApp com DDD (só números, ex.: 5511999999999)."});
-      if(!_isGmail(email))return json(res,400,{error:"Informe um Gmail válido (…@gmail.com) — é por ele que o site envia suas candidaturas."});
+      if(!cidade)return json(res,400,{error:"Preencha a sua cidade.",campo:"cidade"});
+      if(!estado)return json(res,400,{error:"Preencha o seu estado (ex.: SP).",campo:"estado"});
+      if(!pais)return json(res,400,{error:"Preencha o seu país.",campo:"pais"});
+      if(whatsapp.replace(/\D/g,"").length<10)return json(res,400,{error:"WhatsApp inválido: informe com DDD, só números (ex.: 11999999999) — faltam dígitos.",campo:"whatsapp",motivo:"whatsapp_curto"});
+      {const an=_analisaGmail(email);if(!an.ok)return json(res,400,{error:an.motivo,campo:"email",motivo:an.codigo,sugestao:an.sugestao||null});}
       // 🚨 v228 (achado de auditoria — Alta): DB_BLOCKED.emails era escrito
       // por /api/admin/ban-email e pelo banir:true do delete-user, mas
       // NENHUMA rota de cadastro/login olhava essa lista — banir um Gmail
@@ -10164,7 +10198,7 @@ filtrar();
       if(_gmailJaTemConta(email))return json(res,409,{error:"Já existe uma conta com esse e-mail. Entre com seu usuário ou use \"Esqueci minha senha\"."});
       // Cinto-e-suspensório: impossível "roubar" identidade de admin pelo username.
       if(isAdminEmail(username))return json(res,400,{error:"Esse nome de usuário não pode ser usado."});
-      if(getUser(username))return json(res,409,{error:"Esse nome de usuário já existe. Escolha outro ou entre na sua conta."});
+      if(getUser(username))return json(res,409,{error:"Esse nome de usuário já existe. Escolha outro ou entre na sua conta.",campo:"username",motivo:"usuario_existe"});
       // 🔑 usernames reservados (ADMIN_RESERVED_USERNAMES) nascem admin — v175:
       // SÓ com o e-mail confirmado sendo um e-mail de admin (fecha a janela
       // "quem cadastrar primeiro leva o admin" apontada na auditoria de 13/09).
@@ -10173,7 +10207,7 @@ filtrar();
       const {salt,hash}=await _hashPw(senha);
       // 🚨 v172c-SEC: _hashPw é assíncrono — reconfere unicidade antes de gravar.
       if(_gmailJaTemConta(email))return json(res,409,{error:"Já existe uma conta com esse e-mail."});
-      if(getUser(username))return json(res,409,{error:"Esse nome de usuário já existe. Escolha outro ou entre na sua conta."});
+      if(getUser(username))return json(res,409,{error:"Esse nome de usuário já existe. Escolha outro ou entre na sua conta.",campo:"username",motivo:"usuario_existe"});
       const nomeCompleto=(nome+" "+sobrenome).trim();
       // 🔒 v172: conta nova nasce 100% free (0 manual/0 auto), sem trial nenhum;
       // só ENVIA depois de plano pago + conectar o Gmail em /oauth/connect-send.
@@ -10228,8 +10262,11 @@ filtrar();
       // nenhuma) — a mensagem só mandava pro WhatsApp, sem citar o caminho
       // mais rápido que o próprio site já oferece.
       if(_legado){await _atéTempoMinimo();return json(res,403,{error:"Essa conta é de antes da senha (login era só pelo Google) e ainda não tem senha definida. Clique em \"Esqueci minha senha\" pra criar uma agora (mais rápido) ou chame o suporte no WhatsApp +55 53 98145-3496."});}
-      const ok=!!u&&!isAdminEmail(_ident)&&(await _verifyPw(senha,u.passwordSalt,u.passwordHash));
-      if(!ok){await _atéTempoMinimo();return json(res,403,{error:"Usuário ou senha inválidos."});}
+      // 🔎 Erros CLAROS (ordem do dono, 01/12/2026 — "senha errada, usuário errado: tem que avisar que ele errou"): conta que não existe e senha
+      // errada têm mensagens diferentes. O risco de enumeração fica contido pelo teto por IP (20/15min) e pela espera de 300ms.
+      if(!u||isAdminEmail(_ident)){await _atéTempoMinimo();return json(res,403,{error:`Não encontramos nenhuma conta com “${String(username).replace(/[\u0000-\u001f<>"]/g,"").slice(0,60)}”. Confira se digitou certo o usuário ou o Gmail — ou crie a sua conta grátis.`,motivo:"conta_inexistente",campo:"username"});}
+      const ok=await _verifyPw(senha,u.passwordSalt,u.passwordHash);
+      if(!ok){await _atéTempoMinimo();return json(res,403,{error:"Senha incorreta. Confira se digitou certo (maiúsculas e minúsculas contam) ou toque em “Esqueci minha senha” pra criar uma nova.",motivo:"senha_incorreta",campo:"password"});}
       // 🚨 v237 (achado de auditoria — Alta): /api/account/delete promete no
       // próprio comentário "relogar com o MESMO e-mail restaura tudo
       // automaticamente", mas NENHUM caminho de login jamais limpava

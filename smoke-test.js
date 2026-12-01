@@ -436,6 +436,7 @@ fs.writeFileSync(path.join(DATA, "backup.json"), JSON.stringify({
 // ── Helpers ─────────────────────────────────────────────────────────────
 const TEST_TOKEN = "smoke-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 let COOKIE = ""; // jar de 1 cookie (sessão de teste)
+let XFF_TESTE = null; // IP próprio (X-Forwarded-For) pra um bloco de verificações não consumir o limite por IP das outras
 
 const req2 = (method, p, payload, extraHeaders) => new Promise((resolve, reject) => {
   const body = payload ? JSON.stringify(payload) : null;
@@ -444,6 +445,7 @@ const req2 = (method, p, payload, extraHeaders) => new Promise((resolve, reject)
     headers: {
       ...(body ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } : {}),
       ...(COOKIE ? { Cookie: COOKIE } : {}),
+      ...(XFF_TESTE ? { "x-forwarded-for": XFF_TESTE } : {}),
       ...(extraHeaders || {}),
     },
   }, (res) => {
@@ -1269,9 +1271,9 @@ async function drillAdminSettingsLegado() {
     const _recNo = await req2("POST", "/api/senha/enviar-codigo", { email: "ninguem.v175@gmail.com" });
     const _recOk = await req2("POST", "/api/senha/enviar-codigo", { email: "fulano.v175@gmail.com" });
     const _codRec = ultimoCodigo("fulano.v175@gmail.com", "codigo_senha");
-    check("🔑 v175: recuperação — resposta GENÉRICA igual pra e-mail sem conta e com conta (sem enumeração); o código de senha só sai pra quem tem conta",
-      _recNo.status === 200 && _recOk.status === 200 && _recNo.body === _recOk.body && /^\d{6}$/.test(_codRec || "") && !lerOutbox().some((x) => x.to === "ninguem.v175@gmail.com"),
-      `no=${_recNo.status} ok=${_recOk.status} cod=${_codRec}`);
+    check("🔑 recuperação CLARA (ordem do dono, 01/12/2026): e-mail SEM conta → 404 dizendo que não encontrou (motivo conta_inexistente, nada enviado); COM conta → 200 mostrando PRA ONDE foi (e-mail mascarado) e o código sai só pra quem tem conta",
+      _recNo.status === 404 && _recNo.json?.motivo === "conta_inexistente" && /Não encontramos nenhuma conta/.test(_recNo.json?.error || "") && _recOk.status === 200 && _recOk.json?.destino === "fu***@gmail.com" && /^\d{6}$/.test(_codRec || "") && !lerOutbox().some((x) => x.to === "ninguem.v175@gmail.com"),
+      `no=${_recNo.status} ok=${_recOk.status} destino=${_recOk.json?.destino} cod=${_codRec}`);
     // 🔒 v335 (achado de auditoria contínua, SEGURANÇA): a anti-enumeração de
     // cima só cobre /senha/enviar-codigo (v237m/v237q) — /senha/redefinir
     // NUNCA tinha o mesmo tratamento. confirmarCodigo() só cria entrada em
@@ -1285,14 +1287,15 @@ async function drillAdminSettingsLegado() {
     // impossível de acertar) e cai no MESMO caminho de "código incorreto".
     const _redefEnumOk = await req2("POST", "/api/senha/redefinir", { email: "fulano.v175@gmail.com", codigo: "000000", novaSenha: "novasenha123" });
     const _redefEnumNo = await req2("POST", "/api/senha/redefinir", { email: "ninguem.v175@gmail.com", codigo: "000000", novaSenha: "novasenha123" });
-    check("🔒 v335: código ERRADO em /senha/redefinir devolve a MESMA resposta (byte a byte) pra e-mail COM conta e SEM conta — antes eram mensagens diferentes ('nenhum código pedido' × 'código incorreto'), vazando a existência da conta",
-      _redefEnumOk.status === 400 && _redefEnumNo.status === 400 && _redefEnumOk.body === _redefEnumNo.body && /código incorreto/.test(_redefEnumOk.json?.error || ""),
-      JSON.stringify({ comConta: _redefEnumOk.json, semConta: _redefEnumNo.json, corpoIgual: _redefEnumOk.body === _redefEnumNo.body }));
+    check("🔎 redefinir com erro CLARO: código errado numa conta real diz 'Código incorreto' com as tentativas que restam (campo codigo); conta que não existe diz 'Não encontramos essa conta' (404) — cada erro com o seu motivo",
+      _redefEnumOk.status === 400 && _redefEnumOk.json?.motivo === "codigo_incorreto" && _redefEnumOk.json?.campo === "codigo" && /Código incorreto/.test(_redefEnumOk.json?.error || "") && _redefEnumOk.json?.restantes === 4 &&
+      _redefEnumNo.status === 404 && _redefEnumNo.json?.motivo === "conta_inexistente" && /Não encontramos essa conta/.test(_redefEnumNo.json?.error || ""),
+      JSON.stringify({ comConta: _redefEnumOk.json, semConta: _redefEnumNo.json }));
     const _srv335 = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
-    check("🔒 v335 (estrutural): só a rota de SENHA passa simularSeAusente — /api/email/confirmar (finalidade 'cadastro') continua sem a opção, porque já revela existência de conta de propósito em outro ponto do fluxo (409 no /api/email/enviar-codigo)",
-      _srv335.includes('NOTIF.confirmarCodigo("senha",chave,d.codigo,{simularSeAusente:true})') &&
-      _srv335.includes('NOTIF.confirmarCodigo("cadastro",email,d.codigo)'),
-      "o call site de cadastro ganhou simularSeAusente, ou o de senha perdeu");
+    check("🔎 estrutural: a redefinição usa as mensagens DETALHADAS do mod-notif (opts.detalhado) e o cadastro continua com as suas; a anti-enumeração antiga (simularSeAusente) deixou de ser usada na rota de senha",
+      _srv335.includes('NOTIF.confirmarCodigo("senha",chave,codigo,{detalhado:true})') &&
+      _srv335.includes('NOTIF.confirmarCodigo("cadastro",email,d.codigo)') && !_srv335.includes("simularSeAusente:true"),
+      "senha/cadastro");
     // 🚨 v237m (achado de auditoria — Média, auth): a anti-enumeração de cima
     // provava só o caso feliz (conta existe × não existe, 1 pedido cada).
     // O vazamento real era noutro lugar: pedir um 2º código pro MESMO e-mail
@@ -1314,12 +1317,11 @@ async function drillAdminSettingsLegado() {
     // e sem conta) batem no MESMO cooldown com a MESMA resposta.
     const _recDup = await req2("POST", "/api/senha/enviar-codigo", { email: "fulano.v175@gmail.com" });
     const _recDupNo = await req2("POST", "/api/senha/enviar-codigo", { email: "ninguem.v175@gmail.com" });
-    check("🚨 v237q: pedir um 2º código pro MESMO e-mail dentro de 60s AVISA que precisa esperar (cooldown:true) em vez de fingir sucesso mudo — nenhum código novo é gerado — e a resposta é IDÊNTICA pra e-mail com conta e sem conta (sem reabrir a enumeração que o v237m fechou)",
-      _recDup.status === 200 && _recDup.json?.cooldown === true &&
-      _recDupNo.status === 200 && _recDupNo.json?.cooldown === true &&
-      _recDup.body === _recDupNo.body &&
+    check("🚨 v237q (contrato novo): pedir um 2º código pro MESMO e-mail dentro de 60s AVISA que o código já foi mandado e leva pra tela de digitar (cooldown:true + destino), nenhum código novo é gerado; e-mail sem conta continua dizendo que não existe (404)",
+      _recDup.status === 200 && _recDup.json?.cooldown === true && _recDup.json?.destino === "fu***@gmail.com" && /Já enviamos um código/.test(_recDup.json?.msg || "") &&
+      _recDupNo.status === 404 && _recDupNo.json?.motivo === "conta_inexistente" &&
       ultimoCodigo("fulano.v175@gmail.com", "codigo_senha") === _codRec,
-      `dup=${JSON.stringify({ status: _recDup.status, cd: _recDup.json?.cooldown })} dupNo=${JSON.stringify({ status: _recDupNo.status, cd: _recDupNo.json?.cooldown })} corpoIgual=${_recDup.body === _recDupNo.body} codigoMudou=${ultimoCodigo("fulano.v175@gmail.com", "codigo_senha") !== _codRec}`);
+      `dup=${JSON.stringify({ status: _recDup.status, cd: _recDup.json?.cooldown })} dupNo=${JSON.stringify({ status: _recDupNo.status })} codigoMudou=${ultimoCodigo("fulano.v175@gmail.com", "codigo_senha") !== _codRec}`);
     const _redefBad = await req2("POST", "/api/senha/redefinir", { email: "fulano.v175@gmail.com", codigo: "111111", novaSenha: "novasenha123" });
     const _redefCurta = await req2("POST", "/api/senha/redefinir", { email: "fulano.v175@gmail.com", codigo: _codRec, novaSenha: "123" });
     const _redefOk = await req2("POST", "/api/senha/redefinir", { email: "fulano.v175@gmail.com", codigo: _codRec, novaSenha: "novasenha123" });
@@ -1345,11 +1347,11 @@ async function drillAdminSettingsLegado() {
     const _recSemConta = await req2("POST", "/api/senha/enviar-codigo", { identificador: "usuario_que_nao_existe_v965" });
     const _codPorUser = ultimoCodigo("recuperar.v965@gmail.com", "codigo_senha");
     const _outDepoisUser = lerOutbox();
-    check("🔑 v965: recuperação pelo NOME DE USUÁRIO (com @ na frente e maiúsculas) manda o código pro e-mail CADASTRADO da conta — resposta idêntica à de usuário inexistente (sem enumeração) e nada sai pra quem não tem conta",
-      _recPorUser.status === 200 && _recSemConta.status === 200 && _recPorUser.body === _recSemConta.body &&
+    check("🔑 v965: recuperação pelo NOME DE USUÁRIO (com @ na frente e maiúsculas) manda o código pro e-mail CADASTRADO da conta e mostra o destino mascarado; usuário inexistente recebe 'Não encontramos nenhuma conta' (404) e nada sai pra quem não tem conta",
+      _recPorUser.status === 200 && _recPorUser.json?.destino === "re***@gmail.com" && _recSemConta.status === 404 && _recSemConta.json?.motivo === "conta_inexistente" &&
       _cadRec.status === 200 && /^\d{6}$/.test(_codPorUser || "") && _outDepoisUser.length === _outAntes + 1 &&
       _outDepoisUser[_outDepoisUser.length - 1].to === "recuperar.v965@gmail.com" && !_outDepoisUser.some((x) => /usuario_que_nao_existe/.test(x.to || "")),
-      JSON.stringify({ user: _recPorUser.status, sem: _recSemConta.status, corpoIgual: _recPorUser.body === _recSemConta.body, cod: _codPorUser, novos: _outDepoisUser.length - _outAntes }));
+      JSON.stringify({ user: _recPorUser.json, sem: _recSemConta.status, cod: _codPorUser, novos: _outDepoisUser.length - _outAntes }));
     // mesma conta pelo E-MAIL digitado SEM os pontos (pro Google é o mesmo Gmail): não gera 2º e-mail
     const _recPorMailSemPonto = await req2("POST", "/api/senha/enviar-codigo", { identificador: "recuperarv965@gmail.com" });
     const _outDepoisMail = lerOutbox();
@@ -1371,6 +1373,57 @@ async function drillAdminSettingsLegado() {
     check("🔑 v965: identificador vazio ou fora do formato (espaço, <, /) → 400 claro (nunca procura conta com lixo) — e o front antigo em cache, que ainda manda {email}, segue funcionando",
       _recFormatoRuim.status === 400 && _recVazio.status === 400 && /usuário ou o e-mail/i.test(_recVazio.json?.error || ""),
       JSON.stringify({ ruim: _recFormatoRuim.status, vazio: _recVazio.status, msg: _recVazio.json?.error }));
+    {
+      // 🔎 ERROS CLAROS no cadastro/login/recuperação (ordem do dono, 01/12/2026): cada erro diz O QUE foi digitado errado, com o campo e o motivo
+      COOKIE = "";
+      XFF_TESTE = "203.0.113.77"; // IP próprio deste bloco (nenhum limite por IP das outras verificações é consumido)
+      const _casosEmail = { "fulano@gmail.con": "typo", "fulano@gmial.com": "typo", "fulano.gmail.com": "formato", "fulano@hotmail.com": "dominio", "abc@gmail.com": "tamanho", "joao_silva@gmail.com": "caracteres", ".joaosilva@gmail.com": "pontos", "joao..silva@gmail.com": "pontos", "joao silva@gmail.com": "espaco" };
+      const _resEmail = {};
+      for (const [em, cod] of Object.entries(_casosEmail)) { const r = await req2("POST", "/api/email/enviar-codigo", { email: em }); _resEmail[em] = [r.status, r.json?.motivo, cod]; }
+      const _tudoOk = Object.values(_resEmail).every(([st, m, cod]) => st === 400 && m === cod);
+      const _typoSug = (await req2("POST", "/api/email/enviar-codigo", { email: "pessoa.x@gmail.con" })).json;
+      check("📮 cadastro: e-mail errado diz POR QUE (faltou @, gmail.con/gmial.com, domínio que não é Gmail, Gmail que não pode existir: tamanho/caracteres/pontos, espaço) e o erro de digitação traz a sugestão 'pessoa.x@gmail.com'",
+        _tudoOk && _typoSug?.sugestao === "pessoa.x@gmail.com" && _typoSug?.campo === "email",
+        JSON.stringify(_resEmail));
+      // paridade: a MESMA análise roda no servidor e no navegador (cada uma foi escrita à mão — este teste impede que divirjam)
+      const _srvPar = fs.readFileSync(path.join(__dirname, "server.js"), "utf8"), _appPar = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
+      const _recorta = (src, ini) => { const i = src.indexOf(ini); let d = 0, j = src.indexOf("{", src.indexOf("(", i)); const k = j; for (; j < src.length; j++) { if (src[j] === "{") d++; else if (src[j] === "}") { d--; if (!d) break; } } return src.slice(i, j + 1); };
+      const _typoS = _srvPar.match(/const _TYPOS_GMAIL = new Set\(\[[^\]]*\]\);/)[0], _typoA = _appPar.match(/const _AG_TYPOS_GMAIL=new Set\(\[[^\]]*\]\);/)[0];
+      const _fnS = new Function(_typoS + "\n" + _recorta(_srvPar, "function _analisaGmail(raw)") + "\nreturn _analisaGmail;")();
+      const _fnA = new Function(_typoA + "\n" + _recorta(_appPar, "function _agAnalisaGmail(raw)") + "\nreturn _agAnalisaGmail;")();
+      const _tabela = ["", "  ", "semarroba", "a@b@gmail.com", "@gmail.com", "fulano@gmail.com", "fulano.silva@gmail.com", "fulano+tag@gmail.com", "fulano@googlemail.com", "FULANO@GMAIL.COM", "fulano@gmail.con", "fulano@gmial.com", "fulano@gmail.com.br", "fulano@outlook.com", "abc@gmail.com", "joao_silva@gmail.com", "joao-silva@gmail.com", "joaoé@gmail.com", ".joao123@gmail.com", "joao123.@gmail.com", "joao..123@gmail.com", "a".repeat(31) + "@gmail.com", "a".repeat(30) + "@gmail.com"];
+      const _difere = _tabela.filter((x) => { const a = _fnS(x), b = _fnA(x); return a.ok !== b.ok || a.codigo !== b.codigo || a.sugestao !== b.sugestao || a.motivo !== b.motivo; });
+      check("📮 paridade: a análise de Gmail do servidor (_analisaGmail) e a do navegador (_agAnalisaGmail) dão o MESMO resultado e a MESMA mensagem em " + _tabela.length + " casos (vazio, sem @, typo, domínio, tamanho, caracteres, pontos, +tag, googlemail, maiúsculas)",
+        _difere.length === 0 && _fnS("fulano.silva@gmail.com").ok === true && _fnS("fulano+tag@gmail.com").ok === true && _fnS("a".repeat(30) + "@gmail.com").ok === true,
+        JSON.stringify(_difere));
+      const _logInex = await req2("POST", "/api/login", { username: "ninguem_zz_v965", password: "qualquercoisa1" });
+      COOKIE = "";
+      const _logSenhaErrada = await req2("POST", "/api/login", { username: "rec_user_v965", password: "senha_errada_zz1" });
+      COOKIE = "";
+      check("🔎 login com erro CLARO: usuário que não existe → 'Não encontramos nenhuma conta com …' (motivo conta_inexistente); usuário certo com senha errada → 'Senha incorreta' (motivo senha_incorreta, campo password) — antes era 'Usuário ou senha inválidos' pra tudo",
+        _logInex.status === 403 && _logInex.json?.motivo === "conta_inexistente" && /Não encontramos nenhuma conta com “ninguem_zz_v965”/.test(_logInex.json?.error || "") &&
+        _logSenhaErrada.status === 403 && _logSenhaErrada.json?.motivo === "senha_incorreta" && _logSenhaErrada.json?.campo === "password" && /Senha incorreta/.test(_logSenhaErrada.json?.error || ""),
+        JSON.stringify({ inex: _logInex.json, errada: _logSenhaErrada.json }));
+      const _cadErr = async (extra) => (await req2("POST", "/api/cadastro", { username: "usuario.ok.v965", password: "senhaboa123", nome: "A", sobrenome: "B", cidade: "C", estado: "SP", pais: "Brasil", whatsapp: "11999999999", email: "pessoa.nova.v965@gmail.com", emailToken: "x", ...extra })).json;
+      const _eUser = await _cadErr({ username: "joao silva" }), _eSenha = await _cadErr({ password: "123" }), _eConf = await _cadErr({ confirmaSenha: "outra1234" }), _eIgual = await _cadErr({ username: "usuario.ok.v965", password: "usuario.ok.v965" }), _eWa = await _cadErr({ whatsapp: "119" }), _eNome = await _cadErr({ nome: "" });
+      check("🔎 cadastro: cada erro diz o QUE corrigir e em QUAL campo (usuário com espaço, senha curta, senhas diferentes, senha igual ao usuário, WhatsApp curto, nome vazio)",
+        _eUser?.campo === "username" && /não pode ter espaço/.test(_eUser?.error || "") && _eSenha?.campo === "password" && _eConf?.campo === "confirmaSenha" && /não são iguais/.test(_eConf?.error || "") && _eIgual?.campo === "password" && _eWa?.campo === "whatsapp" && _eNome?.campo === "nome",
+        JSON.stringify([_eUser, _eSenha, _eConf, _eIgual, _eWa, _eNome].map((x) => x?.campo)));
+      const _disp = [await req2("GET", "/api/cadastro/usuario-disponivel?u=rec_user_v965"), await req2("GET", "/api/cadastro/usuario-disponivel?u=livre_zz_v965"), await req2("GET", "/api/cadastro/usuario-disponivel?u=a%20b"), await req2("GET", "/api/cadastro/usuario-disponivel?u=ab")].map((x) => x.json);
+      check("✅ nome de usuário ao vivo: 'já existe' (usuario_existe), livre (disponivel:true) e inválido (espaço / curto) com a mensagem do que está errado — o cadastro avisa antes de a pessoa preencher o resto",
+        _disp[0]?.disponivel === false && _disp[0]?.motivo === "usuario_existe" && _disp[1]?.disponivel === true && _disp[2]?.disponivel === false && /espaço/.test(_disp[2]?.msg || "") && _disp[3]?.disponivel === false && /pelo menos 3/.test(_disp[3]?.msg || ""),
+        JSON.stringify(_disp.map((x) => [x?.disponivel, x?.motivo])));
+      const _redefErr = [await req2("POST", "/api/senha/redefinir", { identificador: "rec_user_v965", codigo: "12", novaSenha: "outrasenha123" }), await req2("POST", "/api/senha/redefinir", { identificador: "rec_user_v965", codigo: "123456", novaSenha: "curta" }), await req2("POST", "/api/senha/redefinir", { identificador: "rec_user_v965", codigo: "123456", novaSenha: "outrasenha123", confirmaSenha: "diferente1234" })].map((x) => x.json);
+      check("🔎 redefinir: cada erro nomeia o campo — código com poucos dígitos (codigo), senha nova curta (novaSenha) e confirmação diferente (confirmaSenha)",
+        _redefErr[0]?.campo === "codigo" && _redefErr[1]?.campo === "novaSenha" && _redefErr[2]?.campo === "confirmaSenha",
+        JSON.stringify(_redefErr.map((x) => x?.campo)));
+      const _front = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
+      check("🖥️ front profissional: cadastro tem 'Repita a senha', aviso ao vivo do e-mail/usuário/senhas, botão 'Digitei o e-mail errado — corrigir'; login leva a 'Criar conta' ou 'Esqueci minha senha' conforme o erro; recuperação mostra o e-mail mascarado e 'Repita a nova senha'",
+        /id="ag-s-pass2"/.test(_front) && /function agEmailBlur\(\)/.test(_front) && /function agUserCheck\(\)/.test(_front) && /usuario-disponivel/.test(_front) && /Digitei o e-mail errado — corrigir/.test(_front) &&
+        /e\.motivo==="conta_inexistente"/.test(_front) && /Criar minha conta grátis/.test(_front) && /_agRecDestino/.test(_front) && /id="ag-r-pass2"/.test(_front) && /Não é o seu e-mail\?/.test(_front),
+        "app.js");
+      XFF_TESTE = null;
+    }
     // conta SEM e-mail nenhum (cadastro de antes do v175): resposta genérica, nada sai, e o admin SABE (linha do tempo da conta)
     await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "semmail_v965", name: "Sem Email", semArroba: true });
     COOKIE = "";
@@ -1379,8 +1432,8 @@ async function drillAdminSettingsLegado() {
     await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "smoke@test.com", name: "Smoke", isAdmin: true });
     const _rxSemMail = (await get("/api/admin/financeiro-usuario/" + encodeURIComponent("semmail_v965"))).json;
     const _uSemMail = ((await get("/api/admin/contabilidade")).json?.usuarios || []).find((u) => u.email === "semmail_v965");
-    check("🔑 v965: conta SEM e-mail cadastrado pede recuperação → resposta genérica (200), nenhum e-mail sai (não tem pra onde), a linha do tempo da conta registra 'senha_sem_email' E a lista de Usuários do admin recebe pediuSenhaSemEmail (vira o selo '🔑 pediu senha nova') — o admin descobre que essa pessoa precisa do 🔑 em vez de ela esperar um código que nunca vem",
-      _recSemMail.status === 200 && lerOutbox().length === _outAntesSem && (_rxSemMail?.auth?.timeline || []).some((ev) => ev.tipo === "senha_sem_email") && _uSemMail?.pediuSenhaSemEmail > 0,
+    check("🔑 v965 (contrato novo): conta SEM e-mail cadastrado pede recuperação → 422 DIZENDO que a conta não tem e-mail e mandando pro suporte (motivo sem_email, suporte:true), nenhum e-mail sai, a linha do tempo registra 'senha_sem_email' E o admin recebe pediuSenhaSemEmail (selo '🔑 pediu senha nova') pra destravar pelo 🔑",
+      _recSemMail.status === 422 && _recSemMail.json?.motivo === "sem_email" && _recSemMail.json?.suporte === true && lerOutbox().length === _outAntesSem && (_rxSemMail?.auth?.timeline || []).some((ev) => ev.tipo === "senha_sem_email") && _uSemMail?.pediuSenhaSemEmail > 0,
       JSON.stringify({ status: _recSemMail.status, novos: lerOutbox().length - _outAntesSem, tl: (_rxSemMail?.auth?.timeline || []).map((e) => e.tipo), selo: _uSemMail?.pediuSenhaSemEmail }));
     // admin 🔑: aceita o E-MAIL que o cliente mandou no WhatsApp (a chave da conta é o usuário)
     const _admSetMail = await req2("POST", "/api/admin/set-password", { email: "Recuperar.V965@gmail.com", novaSenha: "adminreset123" });
@@ -1457,9 +1510,9 @@ async function drillAdminSettingsLegado() {
     const _recProto = await req2("POST", "/api/senha/enviar-codigo", { identificador: "constructor" });
     const _recProto2 = await req2("POST", "/api/senha/enviar-codigo", { identificador: "__proto__" });
     const _recInex = await req2("POST", "/api/senha/enviar-codigo", { identificador: "inexistente_zz_v965" });
-    check("🔒 v965 (revisão): 'constructor' e '__proto__' NÃO são contas (o banco é um objeto comum — antes getUser devolvia a função Object) — resposta idêntica à de um usuário inexistente e nenhum e-mail sai",
-      _recProto.status === 200 && _recProto2.status === 200 && _recProto.body === _recInex.body && _recProto2.body === _recInex.body && !lerOutbox().some((x) => /constructor|__proto__/.test(x.to || "")),
-      JSON.stringify({ a: _recProto.status, b: _recProto2.status, igual: _recProto.body === _recInex.body }));
+    check("🔒 v965 (revisão): 'constructor' e '__proto__' NÃO são contas (o banco é um objeto comum — antes getUser devolvia a função Object) — recebem o mesmo 'conta inexistente' (404) de qualquer usuário que não existe e nenhum e-mail sai",
+      _recProto.status === 404 && _recProto2.status === 404 && _recInex.status === 404 && [_recProto, _recProto2, _recInex].every((x) => x.json?.motivo === "conta_inexistente") && !lerOutbox().some((x) => /constructor|__proto__/.test(x.to || "")),
+      JSON.stringify({ a: _recProto.status, b: _recProto2.status, c: _recInex.status }));
     // conta LEGADA cuja chave é um e-mail com apóstrofo (Google Workspace): recuperação e login NÃO regridem com o identificador mais estreito
     await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "o'brien.v965@empresa.com", name: "O Brien" });
     COOKIE = "";
@@ -1493,28 +1546,28 @@ async function drillAdminSettingsLegado() {
       /function _findUserByLogin\(ident\)/.test(_srv965) && /const u=_findUserByLogin\(username\);/.test(_srv965) &&
       (_srv965.match(/_findUserByLogin\(/g) || []).length >= 5 && /_identRecuperacao\(d\.identificador\|\|d\.email\|\|d\.username\)/.test(_srv965) &&
       /const dest=_recoveryEmail\(u\);/.test(_srv965) && /NOTIF\.gerarCodigo\("senha",dest\)/.test(_srv965) &&
-      /Object\.prototype\.hasOwnProperty\.call\(DB_USERS, id\)/.test(_srv965) && /function _gmailIndex\(\)/.test(_srv965) && /_gmailIndex\(\)\.get\(ng\)/.test(_srv965) && /_falhaR\(r\.motivo\)/.test(_srv965) &&
+      /Object\.prototype\.hasOwnProperty\.call\(DB_USERS, id\)/.test(_srv965) && /function _gmailIndex\(\)/.test(_srv965) && /_gmailIndex\(\)\.get\(ng\)/.test(_srv965) && /NOTIF\.confirmarCodigo\("senha",chave,codigo,\{detalhado:true\}\)/.test(_srv965) &&
       /_senhaAlerta\("recuperacao_envio_falhou"/.test(_srv965) && /_senhaAlerta\("recuperacao_fora_do_ar"/.test(_srv965) && /_senhaAlerta\("recuperacao_sem_email"/.test(_srv965) &&
       /rateLimit\("senhacod_"\+_ip,40,3600_000\)/.test(_srv965) && /rateLimit\("senharedef_"\+_ip,90,3600_000\)/.test(_srv965) &&
-      /rateLimit\("senhacd60_"\+ident,1,60_000\)/.test(_srv965) && /rateLimit\("senhacd15_"\+ident,3,900_000\)/.test(_srv965),
+      /NOTIF\.podeEnviar\("senha",dest\)/.test(_srv965) && /motivo:"conta_inexistente"/.test(_srv965) && /motivo:"sem_email"/.test(_srv965),
       "contrato da recuperação v965 quebrado no servidor");
     const _adm965 = fs.readFileSync(path.join(__dirname, "admin.html"), "utf8");
     check("🔎 v965 estrutural: o painel de Usuários busca por nome, usuário, E-MAIL CADASTRADO e TELEFONE (dígitos), mostra o e-mail cadastrado sob o usuário e marca 'Gmail caiu'; o servidor entrega emailContato/telefone/gmailCaiu; e a mensagem de login com senha errada aponta o 'Esqueci minha senha'",
       /placeholder="Buscar por nome, usuário, e-mail ou telefone…"/.test(_adm965) && /String\(u\.emailContato\|\|""\)\.toLowerCase\(\)\.indexOf\(termo\)>=0/.test(_adm965) && /function normG\(e\)/.test(_adm965) && /semDdi\(td\)\.indexOf\(semDdi\(soDig\)\)/.test(_adm965) && /function _notifPrecisaAtencao\(d\)/.test(_adm965) && (_adm965.match(/_notifPrecisaAtencao\(d\)\?/g) || []).length === 2 &&
       /u\.emailContato&&u\.emailContato!==u\.email/.test(_adm965) && /var gm=u\.gmailCaiu/.test(_adm965) && /Gmail caiu/.test(_adm965) && /pediu senha nova \(sem e-mail\)/.test(_adm965) && /pediuSenhaSemEmail:\(\(Array\.isArray\(u\.authTimeline\)/.test(_srv965) &&
       /emailContato:u\.emailContato\|\|"",telefone:String\(u\.whatsapp\|\|u\.phone\|\|""\),gmailCaiu:!!\(u\.refresh_token&&u\.rtInvalid\)/.test(_srv965) &&
-      /Esqueceu a senha\? Toque em “Esqueci minha senha”\./.test(_app965),
+      /else add\("Esqueci minha senha",\(\)=>agIrRecuperar\(\)\)/.test(_app965),
       "busca do admin / sinal de Gmail caiu / dica de senha errada fora do contrato v965");
     check("🔑 v965 estrutural (revisão): cadastro e banimento comparam pelo Gmail NORMALIZADO (_gmailJaTemConta nas 3 travas de unicidade, _emailBanido na checagem de banido, índice invalidado ao criar conta); o 409 do cadastro traz os atalhos 'Recuperar meu acesso' / 'Entrar com este e-mail'; os links do login (.ag-link) têm alvo de toque de 44px",
       (_srv965.match(/_gmailJaTemConta\(email\)\)return json\(res,409/g) || []).length === 3 && !/_findUserByEmail\(email\)\)return json\(res,409/.test(_srv965) &&
       /if\(_emailBanido\(email\)\)return json\(res,403/.test(_srv965) && /_gmailIdx\.at=0;/.test(_srv965) &&
-      /er\.status=r\.status;throw er;/.test(_app965) && /onclick="agJaTemConta\('rec'\)">Recuperar meu acesso/.test(_app965) && /^function agJaTemConta\(modo\)\{/m.test(_app965) &&
+      /er\.status=r\.status;er\.sugestao=d\.sugestao\|\|null;throw er;/.test(_app965) && /onclick="agJaTemConta\('rec'\)">Recuperar meu acesso/.test(_app965) && /^function agJaTemConta\(modo\)\{/m.test(_app965) &&
       /\.ag-link\{[^}]*min-height:44px[^}]*\}/.test(fs.readFileSync(path.join(__dirname, "index.html"), "utf8")),
       "atalhos do 409 / identidade de Gmail do cadastro / alvo de toque fora do contrato");
     check("🔑 v965 estrutural (front): a tela de recuperação pede 'Nome de usuário ou e-mail' (campo de texto, sem exigir '@'), manda {identificador}, o login leva o que a pessoa já digitou (agIrRecuperar) e as 2 telas trazem o botão de suporte no WhatsApp",
       /Nome de usuário ou e-mail<\/label>\s*\n\s*<input class="ag-input" id="ag-r-email" type="text"/.test(_app965) &&
       !/type="email"[^>]*id="ag-r-email"|id="ag-r-email"[^>]*type="email"/.test(_app965) &&
-      /body:JSON\.stringify\(\{identificador:ident\}\)/.test(_app965) && /body:JSON\.stringify\(\{identificador:_agRecId,codigo,novaSenha:nova\}\)/.test(_app965) &&
+      /body:JSON\.stringify\(\{identificador:ident\}\)/.test(_app965) && /body:JSON\.stringify\(\{identificador:_agRecId,codigo,novaSenha:nova,confirmaSenha:nova2\}\)/.test(_app965) &&
       /function agIrRecuperar\(\)\{/.test(_app965) && /onclick="agIrRecuperar\(\)">Esqueci minha senha/.test(_app965) &&
       /function _agSuporteBtn\(\)\{return`<a class="ag-btn fantasma" href="\$\{esc\(WA_SUPORTE\)\}"/.test(_app965) && (_app965.match(/\$\{_agSuporteBtn\(\)\}/g) || []).length === 2 &&
       !/_agRecEmail/.test(_app965) && !/if\(!email\.includes\("@"\)\)\{showErr\("⚠️ Digite o e-mail cadastrado\."\)/.test(_app965),
@@ -3695,7 +3748,7 @@ async function drillAdminSettingsLegado() {
       const _outSenhaAntes = lerOutbox().filter((x) => x.tipo === "codigo_senha" && x.to === "jesuscristh22@gmail.com").length;
       const _recDiego = await req2("POST", "/api/senha/enviar-codigo", { email: "jesuscristh22@gmail.com" });
       check("🚨 v177-FIX (SEGURANÇA, ALTA): e-mail de admin (conta 'diego', criada pelo cadastro v176 — chave=username, não Gmail) NÃO recebe código de redefinição de senha pelo autoatendimento comum",
-        _recDiego.status === 200 && lerOutbox().filter((x) => x.tipo === "codigo_senha" && x.to === "jesuscristh22@gmail.com").length === _outSenhaAntes,
+        _recDiego.status === 404 && _recDiego.json?.motivo === "conta_inexistente" && lerOutbox().filter((x) => x.tipo === "codigo_senha" && x.to === "jesuscristh22@gmail.com").length === _outSenhaAntes,
         JSON.stringify({ status: _recDiego.status, novosEmails: lerOutbox().filter((x) => x.tipo === "codigo_senha" && x.to === "jesuscristh22@gmail.com").length - _outSenhaAntes }));
 
       // (4) login por senha do painel admin REUSA a conta 'diego' já criada
@@ -4826,7 +4879,7 @@ async function drillAdminSettingsLegado() {
       check("🗓️ v181-L6 (caso 20): filtro novo de TEMPORADA na H-2A — nenhum filtro usava a data de FIM e 219+ vagas JÁ TERMINADAS eram listadas como qualquer outra. Faceta = lista, as 3 faixas + sem data fecham o total da planilha, e toda vaga 'encerrada' tem fim no passado",
         fT.encerrada === espEnc && fT.aberta === espAb && fT.futura === espFut && lEnc === espEnc &&
         fT.futura + fT.aberta + fT.encerrada + vfH2a.facetas.temporadaSemData === 4964 &&
-        encJobs.length === espEnc && encJobs.every((j) => String(j.end || "").slice(0, 10) < _hoje2),
+        encJobs.length === Math.min(espEnc, 2000) && encJobs.every((j) => String(j.end || "").slice(0, 10) < _hoje2), // top=2000 é o teto da lista: com o passar dos dias 'encerrada' passou de 2000
         JSON.stringify({ faceta: fT, esperado: { espFut, espAb, espEnc }, lista: lEnc, semData: vfH2a.facetas.temporadaSemData }));
       check("🗓️ v181-L6: planilha H-2B sem data nenhuma (jan2026/jul2025: 11.446 vagas) não oferece a dimensão — disponibilidade.temporada 0, régua da casa 'dimensão sem dado é honesta'",
         vfJ.disponibilidade.temporada === 0 && vfJ25.disponibilidade.temporada === 0 &&
@@ -7405,6 +7458,18 @@ async function drillAdminSettingsLegado() {
         "pedido de maria.silva@gmail.com ok".replace(_re, "$1***@$2***$3") === "pedido de m***@g***.com ok" && fs.readFileSync(path.join(__dirname, ".env.example"), "utf8").includes("LOG_EMAILS_FULL"),
         "server.js topo");
     }
+    {
+      // 🔑 Recuperação de senha (usuários relataram "não recebo o código"): o fluxo inteiro já é provado acima (pedir → outbox → redefinir →
+      // login); aqui: (1) o painel mostra contadores reais de entregues/não entregues/sem e-mail, (2) a conta de e-mail do site é checada
+      // sozinha (renova o token no boot e a cada 3h e avisa a Central), (3) falha de envio ganha 1 nova tentativa antes de virar "não entregue".
+      const _ntS = (await get("/api/admin/notificacoes/status")).json, _srvR = fs.readFileSync(path.join(__dirname, "server.js"), "utf8"), _admR = fs.readFileSync(path.join(__dirname, "admin.html"), "utf8");
+      check("🔑 recuperação de senha: o painel Notificações mostra os contadores reais (códigos entregues, não entregues, contas sem e-mail); a conta de e-mail é testada sozinha (token renovado no boot e a cada 3h, aviso na Central, fora do npm test); e falha de envio ganha 1 nova tentativa antes de virar 'não entregue'",
+        typeof _ntS?.recuperacao?.ok === "number" && _ntS.recuperacao.ok >= 1 && typeof _ntS.recuperacao.falhas === "number" && typeof _ntS.recuperacao.semEmail === "number" &&
+        /async function _notifSaudeTick\(\)/.test(_srvR) && /NOTIF\.accessToken\(\)/.test(_srvR.slice(_srvR.indexOf("async function _notifSaudeTick"), _srvR.indexOf("async function _notifSaudeTick") + 1600)) &&
+        /if \(!process\.env\.TEST_LOGIN_TOKEN\) \{\s*const _t1 = setTimeout\(_notifSaudeTick, 45_000\)/.test(_srvR) && /1ª tentativa falhou, tentando de novo/.test(_srvR) && /1ª tentativa falhou[\s\S]{0,200}await NOTIF\.sendMail\(_mail\)/.test(_srvR) &&
+        _admR.includes("Recuperação de senha</b> (desde o último reinício)"),
+        JSON.stringify(_ntS?.recuperacao));
+    }
     // 🧭 Painel "de empresa" (ordem do dono, 14/11/2026): grupos claros, faixa de orientação em toda tela, aviso de gasto zerado,
     // glossário recebido × MRR × renovação prevista, Operação separada em cadastros × alertas, cadastros por estado/país sem mapa,
     // Avaliações dentro do painel e checklist de conformidade (lembrete, nunca aconselhamento jurídico).
@@ -8041,7 +8106,7 @@ async function drillAdminSettingsLegado() {
       _srvSrc.includes("async function _hashPw(senha,saltHex)") && _srvSrc.includes("async function _verifyPw(senha,saltHex,hashHex)") && _srvSrc.includes("const _scryptAsync = util.promisify(crypto.scrypt);"),
       "_hashPw/_verifyPw continuam síncronos — scryptSync ainda bloqueia o event loop único");
     check("🚨 v172c-SEC: cadastro reconfere o username por baixo do hash assíncrono (nunca sobrescreve um cadastro concorrente em silêncio)",
-      _srvSrc.includes("if(getUser(username))return json(res,409,{error:\"Esse nome de usuário já existe. Escolha outro ou entre na sua conta.\"});\n      const nomeCompleto=(nome+\" \"+sobrenome).trim();"),
+      _srvSrc.includes("if(getUser(username))return json(res,409,{error:\"Esse nome de usuário já existe. Escolha outro ou entre na sua conta.\",campo:\"username\",motivo:\"usuario_existe\"});\n      const nomeCompleto=(nome+\" \"+sobrenome).trim();"),
       "reconferência pós-hash do username não encontrada — corrida de cadastro concorrente pode voltar");
     check("🚨 v172c-SEC: rate-limit das rotas de login/cadastro usa o ÚLTIMO valor de X-Forwarded-For (o que o Render realmente viu), nunca o primeiro (forjável pelo cliente)",
       _srvSrc.includes("function _clientIp(req)") &&

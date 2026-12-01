@@ -202,7 +202,11 @@ function createNotif(deps) {
   const FALHA_SENHA = "código incorreto ou expirado — confira os 6 dígitos ou toque em “Enviar de novo” pra receber outro";
   function confirmarCodigo(finalidade, email, codigo, opts) {
     const k = key(finalidade, email); let v = pend.get(k);
-    const senha = finalidade === "senha";
+    // 01/12/2026 (ordem do dono — "tem que avisar o usuário que ele errou"): opts.detalhado (recuperação de senha) devolve mensagens
+    // ESPECÍFICAS — código incorreto com tentativas restantes, expirado, cancelado, nunca pedido — em vez da frase única v965. A recuperação
+    // agora diz se a conta existe (server.js), então a frase única não protege mais nada e só confundia quem digitou o código errado.
+    const senha = finalidade === "senha" && !(opts && opts.detalhado);
+    const detalhaSenha = finalidade === "senha" && !!(opts && opts.detalhado);
     // 🚨 v177-FIX7 (auditoria 14/09/2026): quem estava no meio do cadastro levava um "peça um código
     // novo" sem nunca entender o porquê — a mensagem NOMEIA a causa (cadastro). Desde o v965 o
     // estado sobrevive a restart, então esse caso virou raro.
@@ -225,17 +229,18 @@ function createNotif(deps) {
         v = { hash: hashCode(k, crypto.randomBytes(4).toString("hex")), exp: Date.now() + CODIGO_TTL_MS, tentativas: 0 };
         pend.set(k, v); salvarCodigos();
       } else {
+        if (detalhaSenha) return { ok: false, motivo: "Não há código válido para essa conta — ele pode ter expirado (vale 5 minutos) ou você ainda não pediu. Volte e toque em “Enviar código”.", expirado: true };
         return { ok: false, motivo: senha ? FALHA_SENHA : "nenhum código pedido pra esse e-mail — clique em Enviar verificação. (Se você acabou de pedir um, o site foi reiniciado no meio do cadastro: peça outro código, o formulário continua preenchido.)" };
       }
     }
-    if (Date.now() > v.exp) { pend.delete(k); salvarCodigos(); return { ok: false, motivo: senha ? FALHA_SENHA : "código expirado (vale 5 minutos) — peça um novo", expirado: true }; }
+    if (Date.now() > v.exp) { pend.delete(k); salvarCodigos(); return { ok: false, motivo: senha ? FALHA_SENHA : (detalhaSenha ? "O código expirou (vale 5 minutos). Volte e toque em “Enviar código” pra receber um novo." : "código expirado (vale 5 minutos) — peça um novo"), expirado: true }; }
     const c = String(codigo || "").replace(/\D/g, "");
     if (c.length !== 6 || hashCode(k, c) !== v.hash) {
       v.tentativas++;
-      if (v.tentativas >= MAX_TENTATIVAS) { pend.delete(k); salvarCodigos(); return { ok: false, motivo: senha ? FALHA_SENHA : "5 tentativas erradas — o código foi cancelado, peça um novo", cancelado: true }; }
+      if (v.tentativas >= MAX_TENTATIVAS) { pend.delete(k); salvarCodigos(); return { ok: false, motivo: senha ? FALHA_SENHA : (detalhaSenha ? "Você errou o código 5 vezes, então ele foi cancelado por segurança. Volte e toque em “Enviar código” pra receber um novo." : "5 tentativas erradas — o código foi cancelado, peça um novo"), cancelado: true }; }
       salvarCodigos();
       const rest = MAX_TENTATIVAS - v.tentativas;
-      return { ok: false, motivo: senha ? FALHA_SENHA : `código incorreto (${rest} tentativa${rest === 1 ? "" : "s"} restante${rest === 1 ? "" : "s"})`, restantes: rest };
+      return { ok: false, motivo: senha ? FALHA_SENHA : (detalhaSenha ? `Código incorreto — confira os 6 dígitos que chegaram no e-mail. Restam ${rest} tentativa${rest === 1 ? "" : "s"}.` : `código incorreto (${rest} tentativa${rest === 1 ? "" : "s"} restante${rest === 1 ? "" : "s"})`), restantes: rest };
     }
     pend.delete(k); salvarCodigos();
     return { ok: true, token: tokenVerificado(finalidade, email) };
