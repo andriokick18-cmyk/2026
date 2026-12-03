@@ -4839,3 +4839,10 @@ logado; logout → reboot → deslogado). O rascunho do editor de perfil (13t) c
 (voz 1536), MAX_TOKENS refaz com teto 4×, 400 de "instruction/system" refaz com a instrução embutida na 1ª mensagem, e o erro REAL
 (status, mensagem da Google, finishReason) vai pro log (`[curso] ❌`), para `ultimoErro()` e para o painel Admin → Sistema → Curso de inglês
 (+ se a chave GEMINI_API_KEY está configurada). Admin recebe `detalhe` na resposta 502. Aluno vê só mensagem amigável.
+
+## 🏷️ Nome do programa de inglês (dono, 03/12/2026)
+
+O nome é **"Inglês Para a Vida"** (o nome ORIGINAL do programa do sócio). NUNCA rotular como "Curso de Inglês", "Curso de Inglês com tutora de IA"
+ou similares em botão, menu, aba, título, pedido ou página — sidebar/Home/menu ☰/aba de Planos/landing/`/curso`/painel de pedidos usam o nome
+"Inglês Para a Vida" (em EN/ES o nome também fica igual, é marca). A rota/URL `/curso` e as chaves internas (`curso_*`) continuam por
+compatibilidade. Texto descritivo ("programa de inglês", "tutora") só em frases explicativas, nunca como NOME.

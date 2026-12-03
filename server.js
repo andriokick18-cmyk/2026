@@ -12592,7 +12592,7 @@ filtrar();
         const _ehCurso=pd.tipo==="curso";
         const planoKey=_ehCurso?String(pd.plano):({vip:"vip",vipro:"vipro",doublepro:"doublepro",pro:"pro"}[String(pd.plano||"").toLowerCase()]||"vip");
         const dias=parseInt(pd.dias,10)||30;
-        const _nomePl=_ehCurso?(planoKey==="curso_fundador"?"Curso de Inglês (Aluno Fundador)":"Curso de Inglês (mensal)"):nomePlanoDisplay(planoKey);
+        const _nomePl=_ehCurso?(planoKey==="curso_fundador"?"Inglês Para a Vida (Aluno Fundador)":"Inglês Para a Vida (mensal)"):nomePlanoDisplay(planoKey);
         if(!_ehCurso)pd.diasTotal=dias; // ⚠️ estorno-de-dias no cancelamento (abaixo) e a reconciliação do boot leem ESTE campo — sem ele, cancelar um pedido não devolve os dias
         if(_ehCurso){
           // 🎓 CURSO: concede ACESSO ao curso (u.curso) — nunca dias de VIP, nunca limite de envio. Guardamos o que ESTE pedido
