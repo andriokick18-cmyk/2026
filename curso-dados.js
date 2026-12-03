@@ -112,6 +112,27 @@ const MODULES = [
       { key: "loja", title: "Na loja de roupas", prompt: "Act as a clothing store employee: sizes, fitting room, returns, payment." },
       { key: "banco", title: "No banco", prompt: "Act as a bank teller: opening an account, sending money home, asking about fees." },
       { key: "moradia", title: "Alugando um quarto", prompt: "Act as a landlord showing a room for rent: price, rules, utilities, deposit." },
+      { key: "restaurante", title: "No restaurante", prompt: "Act as a waiter taking the student's order: menu items, allergies, extras, the check and tipping (explain that tipping 15-20% is normal in the U.S.)." },
+      { key: "medico", title: "No médico ou hospital", prompt: "Act as a nurse or doctor: the student describes pain, symptoms, allergies and medicines. Teach body parts and symptom phrases (I have a headache / my back hurts) and practice understanding simple instructions." },
+      { key: "transporte", title: "Ônibus, carona e direções", prompt: "Act as a stranger or bus driver giving directions and helping with transportation (bus, ride-share, taxi): turn left/right, straight, next to, how far, how much. Practice asking for and understanding directions." },
+      { key: "emergencia", title: "Emergência e ligar para o 911", prompt: "Act as a 911 dispatcher in a calm practice drill: the student states the emergency, the address and their name, and answers short questions. Teach that 911 is the number for emergencies in the U.S. and drill the key phrases (I need help, there is a fire, someone is hurt, my address is...)." },
+    ],
+  },
+  {
+    key: "trabalho",
+    emoji: "💼",
+    title: "Módulo Inglês no Trabalho",
+    description: "O inglês que você realmente usa no emprego H-2B/H-2A: segurança, ferramentas, horas e pagamento, pedir folga, resolver problemas e falar com o chefe.",
+    scenarios: [
+      { key: "seguranca", title: "Segurança e calor no trabalho", prompt: "Act as a supervisor giving safety instructions: protective equipment (gloves, helmet, boots), heat and water breaks, wet floors, reporting hazards. Teach the key words naturally and check that the student understands each instruction before moving on." },
+      { key: "ferramentas", title: "Ferramentas e equipamentos", prompt: "Act as a coworker teaching tool and equipment names (shovel, rake, wheelbarrow, mower, ladder, hose, cart, mop) and simple commands (hand me, hold this, turn it off, be careful). Ask the student to name and request items." },
+      { key: "horas-pagamento", title: "Horas, hora extra e pagamento", prompt: "Act as a payroll or office person explaining schedule, hourly wage, overtime, pay day, pay stub and deductions. Teach the vocabulary and let the student practice asking polite questions about their hours and pay." },
+      { key: "pedir-folga", title: "Pedir folga ou avisar que está doente", prompt: "Act as a supervisor: the student must ask for a day off, say they are sick, or tell the boss they will be late. Practice polite, clear phrases and the right tone for a boss." },
+      { key: "problemas-direitos", title: "Relatar um problema ou acidente", prompt: "Act as a supervisor: the student reports a problem (a tool is broken, an injury, an unsafe condition, a schedule or pay mistake). Practice describing what happened calmly and clearly. Do NOT give legal advice; if the student mentions serious issues, say that workers have rights and can contact the U.S. Department of Labor Wage and Hour Division or a local worker-rights organization." },
+      { key: "hotelaria", title: "Hotel, restaurante e limpeza", prompt: "Act as a manager at a hotel or restaurant: housekeeping tasks, guest requests, table service, cleaning products, polite phrases for guests (How may I help you? Is everything OK?). Teach and practice those phrases." },
+      { key: "paisagismo-obra", title: "Paisagismo, obra e frutos do mar", prompt: "Act as a crew leader on a landscaping, construction or seafood-processing job: tasks for the day, teamwork, speed and quality, breaks. Teach the key work verbs (dig, cut, lift, load, pack, clean) and practice following instructions." },
+      { key: "fazenda", title: "Trabalho na fazenda (H-2A)", prompt: "Act as a farm supervisor: planting, harvesting, buckets and crates, rows, irrigation, weather, housing and transportation to the field. Teach farm vocabulary and practice understanding instructions." },
+      { key: "telefone-chefe", title: "Telefone e mensagens com o chefe", prompt: "Act as a boss on a phone call or text chat: confirming the schedule, saying you are on your way, asking someone to repeat, and spelling a name or address. Practice asking 'Could you repeat that, please?' and 'Could you speak more slowly?'." },
     ],
   },
 ];
@@ -248,6 +269,24 @@ const QUIZ_BANK = [
   q("C1", 4, '"Under the weather" significa:', ["debaixo do tempo", "levemente doente", "muito feliz", "atrasado"], 1),
   q("C1", 4, 'Complete: "It\'s high time we ___ the issue."', ["address", "addressed", "will address", "addressing"], 1),
   q("C1", 4, '"The ball is in your court" significa:', ["É a sua vez de agir", "Você ganhou o jogo", "A bola é sua", "Você está errado"], 0),
+
+  // ---- Perguntas extras do contexto de trabalho/vida nos EUA ----
+  q("A1", 1, 'Complete: "I ___ a worker."', ["is", "are", "am", "be"], 2),
+  q("A1", 1, 'Como se diz "ajuda" em inglês?', ["Help", "Hello", "Home", "Hot"], 0),
+  q("A1", 1, 'O que significa "Where is the bathroom?"', ["Onde fica o banheiro?", "Que horas são?", "Quanto custa?", "Como você está?"], 0),
+  q("A2", 1, 'No trabalho: "I ___ start at 7 a.m. every day."', ["does", "do", "am", "is"], 1),
+  q("A2", 1, 'Complete: "Please ___ your gloves." (coloque/use)', ["wear", "wears", "wearing", "worn"], 0),
+  q("A2", 1, 'Complete: "How many hours ___ you work today?"', ["are", "do", "does", "is"], 1),
+  q("A2", 1, 'Em uma emergência nos EUA, você liga para:', ["911", "190", "112", "100"], 0),
+  q("B1", 2, 'Complete: "I\'m sorry I\'m late. I got stuck in traffic ___ I was coming to work."', ["while", "during", "for", "since"], 0),
+  q("B1", 2, 'Complete: "Could you ___ that again, please?"', ["repeat", "repeated", "repeating", "repeats"], 0),
+  q("B1", 2, 'Complete: "I didn\'t understand. Could you speak more ___?"', ["slow", "slowly", "slower than", "slowing"], 1),
+  q("B1", 2, 'Complete: "Overtime is paid ___ one and a half times the normal rate."', ["at", "in", "on", "by"], 0),
+  q("B2", 3, 'Complete: "I would appreciate it ___ you could send me my schedule."', ["if", "that", "when", "unless"], 0),
+  q("B2", 3, 'Complete: "He hurt his back ___ he was lifting a heavy box."', ["while", "during", "for", "since"], 0),
+  q("B2", 3, '"I\'m swamped at work" significa:', ["Estou atolado de trabalho", "Estou nadando", "Estou feliz", "Estou de folga"], 0),
+  q("C1", 4, 'Complete: "I would have asked for help if I ___ how dangerous it was."', ["knew", "had known", "have known", "would know"], 1),
+  q("C1", 4, '"To call it a day" significa:', ["parar de trabalhar por hoje", "ligar para alguém", "chamar o dia", "trabalhar mais"], 0),
 ];
 
 module.exports = { MODULES, getModule, MATERIAL_MODULES, LEVEL_ORDER, LEVEL_LABELS, stepLevel, speechSpeedForLevel, avatarTierForLevel, QUIZ_BANK };

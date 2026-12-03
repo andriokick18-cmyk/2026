@@ -3325,8 +3325,8 @@ async function drillAdminSettingsLegado() {
     // ═══ 🎓 CURSO DE INGLÊS (dono, 03/12/2026) — mesmo checkout/PIX/conferência dos planos ═══
     {
       const info0 = await req2("GET", "/api/curso/info");
-      check("🎓 curso: /api/curso/info é PÚBLICO e traz preços, vagas e os 7 módulos (sem respostas do teste)",
-        info0.status === 200 && info0.json?.precos?.fundadorBRL > 0 && info0.json?.precos?.mensalBRL > 0 && info0.json?.modulos?.length === 7 && !/correct/i.test(info0.body),
+      check("🎓 curso: /api/curso/info é PÚBLICO e traz preços, vagas e os 8 módulos (sem respostas do teste)",
+        info0.status === 200 && info0.json?.precos?.fundadorBRL > 0 && info0.json?.precos?.mensalBRL > 0 && info0.json?.modulos?.length === 8 &&!/correct/i.test(info0.body),
         info0.body.slice(0, 160));
       const semSessao = await fetch(BASE + "/api/curso/meu").then((r) => r.status).catch(() => 0);
       check("🎓 curso: /api/curso/meu sem sessão → 401 (rota privada)", semSessao === 401, `status=${semSessao}`);
