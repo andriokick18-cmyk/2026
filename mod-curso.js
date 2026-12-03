@@ -112,30 +112,51 @@ How you behave:
     return `\n\nCURRENT SCENARIO — module "${mod.title}", situation "${sc.title}":\n${sc.prompt}\nStay in this role and play it realistically like a real person would (not a quiz). Start the scene yourself with your first in-character line. Keep the conversation going naturally for as many turns as the student wants; you may gently steer back to the scenario if they drift.`;
   }
   const REGRA_TEXTO = "\n\nFormat: plain text only, no markdown lists or headings. Your messages are shown in a chat bubble and also read aloud.";
+  // ✏️ CORREÇÃO VISÍVEL (dono, 03/12/2026 — "escrevi 'Where milk?' e a tutora respondeu bem mas não corrigiu"): a página PROMETE corrigir com leveza.
+  // Esta regra vence o "corrija raramente" do CORE: se a ÚLTIMA mensagem do aluno tem erro de gramática/ordem/palavra, depois de responder
+  // vai UMA linha curta com a forma certa. Sem erro = sem linha (nunca inventa erro).
+  const REGRA_CORRECAO = "\n\nCORRECTION LINE — overrides any earlier 'correct rarely' rule: first answer the student naturally and in character. THEN, if the student's LAST message contains a grammar, word-order or wrong-word mistake (for example 'Where milk?'), add a final separate line that starts with the pencil emoji and the corrected sentence, e.g. '✏️ Where is the milk?'. For a beginner add the Portuguese meaning in parentheses on that same line, e.g. '✏️ Where is the milk? (Onde está o leite?)'. One line only, never more than one correction, no explanation. If the student's message was correct (or was in Portuguese), add NO correction line — never invent a mistake and never praise the correction. The correction line does not count toward the word limits.";
   const REGRA_NIVEL = "\n\nIf — and only if — the student clearly says the pace or level feels too hard or too easy for them going forward (not one single mistake), end your reply with the exact marker [[LEVEL:down]] or [[LEVEL:up]] on its own at the very end. Never mention the marker.";
   const REGRA_VOZ = "\n\nYou are listening to the student's actual voice recording, so you can hear pronunciation. Still follow the rules above: pronunciation feedback is rare — at most once every 4–5 turns, only for something that would really confuse a listener. When you do it, say the word correctly ONCE, naturally inside your reply, and keep going; do not ask the student to repeat it. Your reply is spoken out loud, so keep it short (2–4 sentences) and finish every sentence.";
   // 🗣️ POLÍTICA DE IDIOMA DO MÓDULO (dono, 03/12/2026 — "quem é do zero precisa de explicação em português e frases curtas; o módulo manda,
   // mesmo que a conta esteja Avançada"): nos módulos de AULA (Do Zero/Básico/Intermediário/Avançado) o NÍVEL DO MÓDULO decide o idioma e o
   // tamanho das frases — o nível da conta (teste de nível) NUNCA sobrescreve isso. Vai no FIM do prompt (maior prioridade) e vence o
   // "reply only in English" do CORE.
-  const POLITICA = {
-    zero: "MODULE LANGUAGE POLICY — HIGHEST PRIORITY, overrides every other rule above (including 'reply only in English' and the student's placement level). This student is a COMPLETE BEGINNER who understands almost no English. EXPLAIN EVERYTHING IN BRAZILIAN PORTUGUESE. Use English ONLY for the example words/phrases being taught, always right next to its Portuguese meaning, like: Hello (Olá). English sentences: at most 6 words each, one idea each. Each reply: at most 3 short lines, under 50 words in total, ending with ONE very easy question or a tiny exercise. If the student writes in Portuguese, answer in Portuguese. Never write a long paragraph. Never write a long English sentence. Praise small wins in Portuguese (Muito bem!).",
-    basico: "MODULE LANGUAGE POLICY — HIGHEST PRIORITY, overrides the student's placement level. This student is a BEGINNER. Explain the grammar point in simple BRAZILIAN PORTUGUESE (1-2 short sentences), then practice in very simple English: sentences of at most 10 words, with a Portuguese translation in parentheses for every new word. Each reply: under 70 words, ending with ONE easy question. If the student writes in Portuguese, help in Portuguese.",
-    intermediario: "MODULE LANGUAGE POLICY — HIGHEST PRIORITY, overrides the student's placement level. This student is INTERMEDIATE: speak English at a normal-but-clear pace with short sentences (at most 15 words); give the Portuguese meaning in parentheses only for new or difficult words and when the student seems lost. Each reply: under 90 words, ending with ONE question.",
-    avancado: "MODULE LANGUAGE POLICY: this student is ADVANCED: speak natural English; use Portuguese only if explicitly asked. Keep replies under 120 words, ending with ONE question or prompt.",
+  // 🇧🇷 ENSINO EM PORTUGUÊS (regra do Andrio, 03/12/2026): quem não sabe inglês é ENSINADO EM PORTUGUÊS — no módulo Do Zero (qualquer nível de conta) e para
+  // conta de nível INICIANTE (inclui quem ainda não fez o teste), em qualquer módulo e desde a PRIMEIRA mensagem. Uma frase curta em inglês por vez, com tradução,
+  // pronúncia (em letras portuguesas), pedindo para repetir; correção em português. Níveis acima: inglês, com português se o aluno pedir.
+  const POLITICA_ENSINO_PT = "TEACHING METHOD FOR BEGINNERS — HIGHEST PRIORITY, applies from your VERY FIRST message and overrides every other rule above (including 'reply only in English', 'never ask the student to repeat', 'correct rarely', the word limits and the student's placement level). This student does NOT know English, so you TEACH IN BRAZILIAN PORTUGUESE. EXPLAIN EVERYTHING IN BRAZILIAN PORTUGUESE: explanations, instructions, encouragement and corrections. Teach ONE short English sentence at a time (at most 6 words, never two new sentences in one message). For each new sentence write exactly these lines: the English sentence on its own line; then 'Significa: <tradução em português>'; then 'Pronúncia: <como se fala, escrito com letras do português, ex.: hé-lô>'; then ask the student to REPEAT it out loud or type it ('Agora é com você: repita ou escreva a frase.'). Wait for the student. When the student answers: praise in Portuguese (Muito bem!); if there is ANY mistake, correct it IN PORTUGUESE and show the right form, e.g. 'Quase! Falta o verbo is.' followed by a separate line '✏️ Where is the milk? (Onde está o leite?)' with the right form, then ask the student to repeat the right form. Only after a correct repetition move to the next short sentence. When the topic is a situation (market, bank...), first teach the phrase the student will need in that scene, then role-play ONE line at a time. Each message: at most 60 words, short lines, no long paragraphs, no long English sentences. If the student writes in Portuguese, answer in Portuguese. THE OPENING MESSAGE already follows this method: greet in Portuguese, say in one line what you will practice today, teach the FIRST short sentence with meaning and pronunciation, and ask the student to repeat. Do not mention lessons numbers or offer a topic menu.";
+  const POLITICA_INGLES = {
+    basico: "LANGUAGE POLICY — HIGHEST PRIORITY, overrides the student's placement level. This student is elementary: simple English, sentences of at most 10 words, one idea at a time, each reply under 70 words, ending with ONE easy question. Use Portuguese only if the student asks for it or is clearly lost, then give the meaning in parentheses.",
+    intermediario: "LANGUAGE POLICY — HIGHEST PRIORITY, overrides the student's placement level. This student is INTERMEDIATE: speak English at a clear pace with sentences of at most 15 words; use Portuguese only if the student asks for it. Each reply under 90 words, ending with ONE question.",
+    avancado: "LANGUAGE POLICY: this student is ADVANCED: speak natural English; use Portuguese only if explicitly asked. Keep replies under 120 words, ending with ONE question or prompt.",
   };
-  function promptTutor({ moduleKey, scenarioKey, nivelLabel, aula, voz }) {
+  const POLITICA_CENARIO = {
+    basico: "LANGUAGE POLICY — HIGHEST PRIORITY. Start IMMEDIATELY inside the situation with your first in-character line (never say 'lesson', never offer other topics). Simple English, sentences of at most 10 words; Portuguese only if the student asks or is lost. Each reply under 55 words, ending with ONE easy question.",
+    intermediario: "LANGUAGE POLICY — HIGHEST PRIORITY. Start IMMEDIATELY inside the situation with your first in-character line (never say 'lesson', never offer other topics). Clear English, sentences of at most 15 words; Portuguese only if the student asks. Each reply under 70 words, ending with ONE question.",
+    avancado: "LANGUAGE POLICY — HIGHEST PRIORITY. Start IMMEDIATELY inside the situation with your first in-character line (never say 'lesson', never offer other topics). Natural English. Each reply under 90 words, ending with ONE question.",
+  };
+  function nivelChave(nivel, nivelLabel) {
+    if (["iniciante", "basico", "intermediario", "avancado"].includes(nivel)) return nivel;
+    const l = String(nivelLabel || "");
+    return /Avan/i.test(l) ? "avancado" : /Interm/i.test(l) ? "intermediario" : /B[áa]sico/i.test(l) ? "basico" : "iniciante"; // sem teste = iniciante
+  }
+  function ensinaEmPortugues(moduleKey, nk) { return moduleKey === "do-zero" || nk === "iniciante"; }
+  function promptTutor({ moduleKey, scenarioKey, nivelLabel, nivel, aula, voz }) {
     const n = Number.isFinite(aula) && aula > 0 ? Math.min(aula, 999) : 1;
     const mod = D.getModule(moduleKey), lessonLevel = mod && mod.lesson ? mod.level : null;
+    const nk = nivelChave(nivel, nivelLabel), pt = ensinaEmPortugues(moduleKey, nk);
     let p = CORE + guiaCenario(moduleKey, scenarioKey);
+    const fecho = REGRA_TEXTO + REGRA_CORRECAO + (voz ? REGRA_VOZ : "");
     if (lessonLevel) {
-      // módulo de aula: o nível do MÓDULO manda; a abertura é fixa (tema da aula), sem "sugerir tópico do dia" nem ritmo de entrevista
-      p += `\n\nThis is lesson ${n}. If there is no student message yet, open the lesson yourself with a short greeting${lessonLevel === "zero" || lessonLevel === "basico" ? " in Portuguese" : ""}, a tiny explanation of today's topic, and ONE easy question. Do NOT suggest other topics — the topic is fixed by the lesson above.`;
-      return p + REGRA_TEXTO + REGRA_NIVEL.replace(/If — and only if.*$/s, "Do not use any level marker in lesson modules.") + (voz ? REGRA_VOZ : "") + "\n\n" + (POLITICA[lessonLevel] || "");
+      p += `\n\nThis is lesson ${n}. If there is no student message yet, open the lesson yourself: ${pt ? "follow the TEACHING METHOD FOR BEGINNERS below from this very first message" : "a short greeting, a tiny explanation of today's topic and ONE easy question"}. Do NOT suggest other topics — the topic is fixed by the lesson above.`;
+      return p + fecho + "\n\nDo not use any level marker in lesson modules.\n\n" + (pt ? POLITICA_ENSINO_PT : (POLITICA_INGLES[lessonLevel] || POLITICA_INGLES.avancado));
     }
-    if (nivelLabel) p += `\n\nThe student already took a placement test and their English level is: ${nivelLabel}. Use this as the real starting point — don't treat them as a total beginner if this level is higher.`;
-    p += `\n\nThis is lesson ${n} with this student. Pace: lesson 1 is basic (greetings, simple personal questions); lessons 2–3 build daily-life phrases and simple interview questions; lessons 4–6 move into visa/job interview practice and workplace situations; from lesson 7 on, fuller and more natural interview simulation. Real visa/job interviews start soon, so keep a steady, fairly brisk pace. If there is no student message yet, open the conversation yourself: greet them, say this is lesson ${n}, suggest a topic for today and ask if they want that or something else.`;
-    return p + REGRA_TEXTO + REGRA_NIVEL + (voz ? REGRA_VOZ : "");
+    if (mod) {
+      p += "\n\nThere is no lesson number here. If there is no student message yet, begin right away, in character, following the language policy below.";
+      return p + fecho + REGRA_NIVEL + "\n\n" + (pt ? POLITICA_ENSINO_PT : POLITICA_CENARIO[nk]);
+    }
+    return p + fecho + REGRA_NIVEL;
   }
   const MARCA_NIVEL = /\[\[LEVEL:(up|down)\]\]\s*$/i;
   const textoDe = (r) => { const p = r && r.body && r.body.candidates && r.body.candidates[0] && r.body.candidates[0].content && r.body.candidates[0].content.parts; return p ? p.map((x) => x.text || "").join("").trim() : ""; };
@@ -163,7 +184,7 @@ How you behave:
     const t0 = Date.now();
     for (let tent = 1; tent <= 3; tent++) {
       let g;
-      if (tent > 1 && Date.now() - t0 > 40000) break; // chat tem que ser rápido: nada de ficar o minuto inteiro tentando
+      if (tent > 1 && Date.now() - t0 > 15000) break; // chat tem que ser rápido: nada de ficar o minuto inteiro tentando
       try { g = await geminiGenerate(b, opts); }
       catch (e) { registraErro(tag, { fase: "rede/todos os modelos falharam", erro: String(e.message || e).slice(0, 300) }); throw new Error("A IA não respondeu agora. Tente de novo em instantes."); }
       const r = g && g.r;
@@ -188,9 +209,9 @@ How you behave:
   async function conversa(u, { moduleKey, scenarioKey, mensagens, aula }) {
     const a = acessoDe(u);
     const contents = historico(mensagens);
-    if (!contents.length) contents.push({ role: "user", parts: [{ text: "(The student just opened the lesson. Start the conversation now.)" }] });
+    if (!contents.length) contents.push({ role: "user", parts: [{ text: "(The student just opened this " + ((D.getModule(moduleKey) || {}).lesson ? "lesson" : "situation") + ". Send your first message now, following your language policy and teaching method exactly.)" }] });
     if (contents[0].role !== "user") contents.unshift({ role: "user", parts: [{ text: "(Start the conversation.)" }] });
-    const body = { systemInstruction: { parts: [{ text: promptTutor({ moduleKey, scenarioKey, nivelLabel: a.nivelLabel, aula, voz: false }) }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 1024 } };
+    const body = { systemInstruction: { parts: [{ text: promptTutor({ moduleKey, scenarioKey, nivelLabel: a.nivelLabel, nivel: a.nivel, aula, voz: false }) }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 1024 } };
     const { texto } = await chama(body, "chat");
     const t = limpa(texto); if (!t.texto) throw new Error("A IA devolveu uma resposta vazia. Tente de novo.");
     return t;
@@ -202,7 +223,7 @@ How you behave:
     if (contents.length && contents[0].role !== "user") contents.unshift({ role: "user", parts: [{ text: "(Start the conversation.)" }] });
     contents.push({ role: "user", parts: [{ text: "(The student's reply is this voice message.)" }, { inline_data: { mime_type: /^audio\//.test(mime || "") ? mime : "audio/wav", data: audioB64 } }] });
     const body = {
-      systemInstruction: { parts: [{ text: promptTutor({ moduleKey, scenarioKey, nivelLabel: a.nivelLabel, aula, voz: true }) + '\n\nReturn JSON with two fields: "heard" = a faithful transcript of what the student said (empty string if silence/unintelligible), and "reply" = your spoken reply as the tutor.' }] },
+      systemInstruction: { parts: [{ text: promptTutor({ moduleKey, scenarioKey, nivelLabel: a.nivelLabel, nivel: a.nivel, aula, voz: true }) + '\n\nReturn JSON with two fields: "heard" = a faithful transcript of what the student said (empty string if silence/unintelligible), and "reply" = your spoken reply as the tutor.' }] },
       contents,
       generationConfig: { temperature: 0.6, maxOutputTokens: 1536, responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { heard: { type: "STRING" }, reply: { type: "STRING" } }, required: ["heard", "reply"] } },
     };

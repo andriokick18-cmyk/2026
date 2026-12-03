@@ -114,10 +114,10 @@ footer{background:#0b1f4d;color:#cbd5e1;padding:28px 0;font-size:13.5px}footer a
 
 <section><div class="wrap">
   <h2>Perguntas frequentes</h2>
-  <details><summary>Preciso saber algum inglês para começar?</summary><p>Não. O teste de nível identifica de onde você parte, e existe um módulo “do zero”. A tutora responde em inglês simples e, se você travar, dá uma dica em português.</p></details>
+  <details><summary>Preciso saber algum inglês para começar?</summary><p>Não. O teste de nível identifica de onde você parte, e existe um módulo “do zero”. Se você não sabe inglês, a tutora ENSINA EM PORTUGUÊS: explica tudo em português e ensina uma frase curta em inglês por vez, com a tradução e como se pronuncia, pede para você repetir e corrige em português. Conforme você evolui, ela passa a falar mais em inglês (e volta ao português se você pedir).</p></details>
   <details><summary>A tutora é uma pessoa de verdade?</summary><p>Não, é inteligência artificial. Isso significa disponibilidade a qualquer hora e paciência infinita — mas ela também pode errar. Se algo parecer estranho, pergunte de novo ou compare com outra fonte.</p></details>
   <details><summary>Funciona pelo celular? Posso falar em vez de digitar?</summary><p>Sim. Funciona no navegador do celular e do computador. Para falar, o navegador pede permissão do microfone; você grava, a tutora ouve e responde por texto e por voz.</p></details>
-  <details><summary>Quanto tempo dura o acesso?</summary><p>O plano Mensal dá 30 dias de acesso. O Aluno Fundador é pagamento único com acesso de longa duração, limitado a um número de vagas — o painel acima mostra quantas restam agora.</p></details>
+  <details><summary>Quanto tempo dura o acesso?</summary><p>O plano Mensal dá 30 dias de acesso. O Aluno Fundador é pagamento único com acesso por <span id="faq-anos">10</span> anos, limitado a um número de vagas — o painel acima mostra quantas restam agora.</p></details>
   <details><summary>Como pago e quando libera?</summary><p>Você escolhe o plano dentro do H2BApply, paga por PIX e envia o comprovante. Quando a equipe confere, o curso é liberado na mesma conta. Você acompanha o status em “Meus pedidos”.</p></details>
   <details><summary>O curso garante meu visto ou emprego?</summary><p>Não. Ninguém pode garantir isso. O curso treina sua comunicação; a aprovação depende do consulado e do empregador.</p></details>
 </div></section>
@@ -142,6 +142,7 @@ footer{background:#0b1f4d;color:#cbd5e1;padding:28px 0;font-size:13.5px}footer a
     if(v>0)h+='<div class="card price top2"><h3>🏅 Aluno Fundador</h3><span class="v">'+brl(p.fundadorBRL)+'</span><p>Pagamento único · acesso por '+Math.round(p.fundadorMeses/12)+' anos</p><ul><li>Todos os módulos e cenários</li><li>Tutora de IA por texto e voz</li><li>Restam <b>'+v+'</b> de '+p.fundadorVagas+' vagas</li></ul><a class="btn btn-metal" style="width:100%" href="/?curso=1&cadastro=1">Quero ser Fundador</a></div>';
     h+='<div class="card price"><h3>📅 Mensal</h3><span class="v">'+brl(p.mensalBRL)+'</span><p>'+(p.mensalMeses*30)+' dias de acesso · sem renovação automática</p><ul><li>Todos os módulos e cenários</li><li>Tutora de IA por texto e voz</li></ul><a class="btn btn-line" style="width:100%" href="/?curso=1&cadastro=1">Assinar mensal</a></div>';
     document.getElementById("prices").innerHTML=h;
+    var fa=document.getElementById("faq-anos");if(fa&&p.fundadorMeses)fa.textContent=Math.max(1,Math.round(p.fundadorMeses/12));
   }).catch(function(){document.getElementById("prices").innerHTML='<div class="card">Não foi possível carregar os preços agora. <a href="/?curso=1">Entre na sua conta</a> para ver.</div>';});
 })();
 </script>

@@ -4846,3 +4846,22 @@ O nome é **"Inglês Para a Vida"** (o nome ORIGINAL do programa do sócio). NUN
 ou similares em botão, menu, aba, título, pedido ou página — sidebar/Home/menu ☰/aba de Planos/landing/`/curso`/painel de pedidos usam o nome
 "Inglês Para a Vida" (em EN/ES o nome também fica igual, é marca). A rota/URL `/curso` e as chaves internas (`curso_*`) continuam por
 compatibilidade. Texto descritivo ("programa de inglês", "tutora") só em frases explicativas, nunca como NOME.
+
+## 🗣️ Tutora do "Inglês Para a Vida" — regras de comportamento (dono, 03/12/2026, testes no ar)
+
+(1) **Rápida**: o chat usa a cadeia RÁPIDA do Gemini (`GEMINI_CHAT_CADEIA`, flash-lite 1º, 1 tentativa/12s, teto 22s; env opcional `GEMINI_MODEL_RAPIDO`) —
+NUNCA a cadeia do comprovante (modelo mais novo = lento). Cliente: espera com texto, limite de 28s (aborta) e botão "Tentar de novo".
+(2) **O MÓDULO manda no idioma** nos módulos de aula: Do Zero = explicação em PORTUGUÊS, frases ≤6 palavras, ≤50 palavras; Básico = português + inglês simples;
+Avançado = inglês natural; o nível da conta NÃO entra no prompt de aula. (3) **Cenários** (Dia a Dia/Entrevista/Iniciante) abrem DIRETO na situação, sem
+"lesson N" nem menu de tópicos, curtos e no nível da conta (sem teste = iniciante: frases ≤8 palavras + tradução em parênteses). (4) **Correção visível**: se a
+última frase do aluno tem erro, uma linha `✏️ forma certa` (com tradução pro iniciante); sem erro, sem linha — renderizada como faixa no chat. (5) Voz do
+navegador lê cada frase no idioma certo. (6) FAQ do `/curso` e cards usam os MESMOS anos do Fundador (de `fundadorMeses`); data nula = "sem vencimento".
+
+## 🇧🇷 REGRA DO ANDRIO — a tutora ENSINA EM PORTUGUÊS quem não sabe inglês (03/12/2026, substitui os itens (2) e (3) da seção "regras de comportamento")
+
+No módulo **Do Zero** (qualquer nível de conta) e para conta de nível **Iniciante** (inclui quem ainda não fez o teste), em QUALQUER módulo e desde a
+**mensagem de abertura**: explicações, instruções e correções em PORTUGUÊS; UMA frase curta em inglês por vez (≤6 palavras) com `Significa:` (tradução) e
+`Pronúncia:` (em letras do português), pedindo para o aluno repetir; só avança depois de repetir certo; erro corrigido em português + linha `✏️ forma certa`.
+Em situação (mercado etc.) ensina primeiro a frase da cena e depois faz o papel UMA fala por vez. Níveis acima (Básico+) seguem em inglês, com português se o aluno
+pedir. Código: `POLITICA_ENSINO_PT`/`ensinaEmPortugues()` em `mod-curso.js` (vence o "reply only in English", o "nunca peça pra repetir" e o limite de palavras do
+CORE). FAQ do `/curso` descreve esse método. PROIBIDO reverter sem ordem nova.

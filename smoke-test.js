@@ -3393,15 +3393,32 @@ async function drillAdminSettingsLegado() {
       {
         const mc = require("./mod-curso.js").createCurso({ getSettings: () => ({}), listUsers: () => [], geminiGenerate: async () => ({}) });
         const pz = mc.promptTutor({ moduleKey: "do-zero", scenarioKey: "cumprimentos", nivelLabel: "Avançado (B2–C1)", aula: 1 });
-        check("🗣️ curso: módulo Do Zero manda explicar em PORTUGUÊS, frases curtas, e o nível AVANÇADO da conta NÃO entra no prompt", /EXPLAIN EVERYTHING IN BRAZILIAN PORTUGUESE/.test(pz) && /at most 6 words/.test(pz) && !/placement test/.test(pz) && pz.lastIndexOf("MODULE LANGUAGE POLICY") > pz.indexOf("Reply only in English"), pz.slice(-300));
-        const pb = mc.promptTutor({ moduleKey: "basico", scenarioKey: "present-simple", nivelLabel: "Avançado", aula: 1 });
-        const pa = mc.promptTutor({ moduleKey: "avancado", scenarioKey: "passive", nivelLabel: "Iniciante", aula: 1 });
-        check("🗣️ curso: Básico explica em português com inglês simples; Avançado fala inglês natural — o módulo vence o nível da conta nos dois sentidos", /simple BRAZILIAN PORTUGUESE/.test(pb) && !/placement test/.test(pb) && /natural English/.test(pa) && !/placement test/.test(pa), "");
-        const pe = mc.promptTutor({ moduleKey: "entrevista", scenarioKey: "consulado", nivelLabel: "Avançado", aula: 1 });
-        check("🗣️ curso: módulos de CENÁRIO (entrevista) continuam usando o nível da conta e SEM política de aula", /placement test/.test(pe) && !/MODULE LANGUAGE POLICY/.test(pe), "");
+        const METODO = /TEACHING METHOD FOR BEGINNERS/, EM_PT = /EXPLAIN EVERYTHING IN BRAZILIAN PORTUGUESE/;
+        check("🇧🇷 curso (regra do Andrio): módulo Do Zero ENSINA EM PORTUGUÊS mesmo com a conta no nível AVANÇADO — uma frase curta em inglês por vez, com 'Significa', 'Pronúncia' e pedido pra repetir; correção em português; vale desde a abertura",
+          METODO.test(pz) && EM_PT.test(pz) && /at most 6 words/.test(pz) && /Significa:/.test(pz) && /Pronúncia:/.test(pz) && /REPEAT/.test(pz) && /corrections/.test(pz) && /VERY FIRST message/.test(pz) && /OPENING MESSAGE/.test(pz) && !/placement test/.test(pz) && pz.lastIndexOf("TEACHING METHOD FOR BEGINNERS") > pz.indexOf("Reply only in English"), pz.slice(-300));
+        const pb = mc.promptTutor({ moduleKey: "basico", scenarioKey: "present-simple", nivelLabel: "Avançado", nivel: "avancado", aula: 1 });
+        const pa = mc.promptTutor({ moduleKey: "avancado", scenarioKey: "passive", nivelLabel: "Iniciante", nivel: "iniciante", aula: 1 });
+        check("🇧🇷 curso: nível INICIANTE da conta ensina em português em QUALQUER módulo (até no Avançado); nível acima (Básico+) segue em inglês e só usa português se o aluno pedir",
+          METODO.test(pa) && EM_PT.test(pa) && !METODO.test(pb) && /simple English/.test(pb) && /only if the student asks/.test(pb) && !/placement test/.test(pb), "");
+        const pe = mc.promptTutor({ moduleKey: "entrevista", scenarioKey: "consulado", nivelLabel: "Avançado", nivel: "avancado", aula: 1 });
+        check("🗣️ curso: cenário (entrevista) com conta Avançada fala inglês natural e NÃO usa o método de iniciante", !METODO.test(pe) && /Natural English/.test(pe) && /Start IMMEDIATELY/.test(pe), "");
+        const pm = mc.promptTutor({ moduleKey: "dia-a-dia", scenarioKey: "mercado", nivelLabel: "Iniciante (A1–A2)", nivel: "iniciante", aula: 1 });
+        check("🎬 curso: cenário (No mercado, conta Iniciante) — sem 'lesson 1', sem menu de tópicos, ensina em português a frase da cena (curta, com tradução e pronúncia) e depois faz o papel uma fala por vez",
+          !/lesson 1/i.test(pm) && !/suggest a topic/i.test(pm) && METODO.test(pm) && EM_PT.test(pm) && /first teach the phrase the student will need in that scene/.test(pm) && /Do not mention lessons numbers/.test(pm), pm.slice(-260));
+        const todosPrompts = [pz, pb, pa, pe, pm, mc.promptTutor({ moduleKey: "dia-a-dia", scenarioKey: "mercado", aula: 1, voz: true })];
+        check("✏️ curso: TODO prompt da tutora (aula, cenário e voz) manda mostrar UMA linha '✏️' com a forma certa quando a última frase do aluno tem erro (ex.: 'Where milk?' → 'Where is the milk?') e nunca inventar erro",
+          todosPrompts.every((x) => /CORRECTION LINE/.test(x) && /Where is the milk\?/.test(x) && /never invent a mistake/.test(x)), "");
+        check("✏️ curso: a linha de correção da tutora vira faixa destacada no chat (escapada por esc()) e não é lida em voz alta com o emoji", /cr-fix/.test(fs.readFileSync(path.join(__dirname, "h2b-curso.js"), "utf8")) && /\^✏️/.test(fs.readFileSync(path.join(__dirname, "h2b-curso.js"), "utf8")), "");
+        const pm2 = mc.promptTutor({ moduleKey: "dia-a-dia", scenarioKey: "mercado", aula: 1 });
+        check("🎬 curso: cenário sem teste de nível feito é tratado como INICIANTE (apoio em português), nunca como avançado", METODO.test(pm2) && EM_PT.test(pm2), "");
+        const htmlCurso = fs.readFileSync(path.join(__dirname, "curso.html"), "utf8"), jsCurso = fs.readFileSync(path.join(__dirname, "h2b-curso.js"), "utf8");
+        check("🇧🇷 curso: FAQ do /curso explica que quem não sabe inglês é ENSINADO EM PORTUGUÊS (frase curta, tradução, pronúncia, repetir, corrigir em português)", /ENSINA EM PORTUGUÊS/.test(htmlCurso) && /como se pronuncia/.test(htmlCurso) && /corrige em português/.test(htmlCurso), "");
+        check("📅 curso: FAQ do /curso não diz mais 'longa duração' — usa os anos reais do plano Fundador (mesmo número dos cards) e a data nula vira 'sem vencimento' (nunca 31/12/1969)",
+          !/longa duração/.test(htmlCurso) && /id="faq-anos"/.test(htmlCurso) && /fundadorMeses\/12/.test(htmlCurso) && /sem vencimento/.test(jsCurso) && /fmtData\(ms\)\{if\(!ms/.test(jsCurso), "");
+        check("⏳ curso: a espera da tutora tem texto, limite de tempo (28s, aborta a requisição) e botão 'Tentar de novo'", /cr-wait/.test(jsCurso) && /28000/.test(jsCurso) && /AbortController/.test(jsCurso) && /cursoTentarDeNovo/.test(jsCurso), "");
         const srvSrc = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
-        check("⚡ curso: a tutora usa a cadeia RÁPIDA do Gemini (flash-lite primeiro, 1 tentativa/12s, teto 32s) e NÃO a cadeia de leitura de comprovante (modelo mais novo/lento)",
-          /GEMINI_CHAT_CADEIA=\["gemini-2.5-flash-lite"/.test(srvSrc) && /GEMINI_CHAT_TENTATIVA_MS=12000,GEMINI_CHAT_TETO_MS=32000/.test(srvSrc) && /geminiGenerate:\(body,opts\)=>_geminiGenerateContent\(body,undefined,\{rapido:true/.test(srvSrc), "");
+        check("⚡ curso: a tutora usa a cadeia RÁPIDA do Gemini (flash-lite primeiro, 1 tentativa/12s, teto 22s) e NÃO a cadeia de leitura de comprovante (modelo mais novo/lento)",
+          /GEMINI_CHAT_CADEIA=\["gemini-2.5-flash-lite"/.test(srvSrc) && /GEMINI_CHAT_TENTATIVA_MS=12000,GEMINI_CHAT_TETO_MS=22000/.test(srvSrc) && /geminiGenerate:\(body,opts\)=>_geminiGenerateContent\(body,undefined,\{rapido:true/.test(srvSrc), "");
       }
       await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "aluno-curso@test.com", name: "Aluno Curso" });
       const tGet = await get("/api/curso/teste");

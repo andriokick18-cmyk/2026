@@ -11,13 +11,15 @@
   var INFO=null,MEU=null,TESTE=null,CHAT=null,REC=null;
   var NIV={iniciante:"iniciante",basico:"iniciante",intermediario:"intermediario",avancado:"avancado"};
   function root(){return document.getElementById("curso-root");}
-  function api(url,opt){
-    return fetch(url,Object.assign({credentials:"include"},opt||{})).then(function(r){
-      return r.json().catch(function(){return {};}).then(function(d){d._status=r.status;return d;});
-    });
+  function api(url,opt,limiteMs){
+    var ctl=window.AbortController?new AbortController():null,t=null;
+    if(ctl&&limiteMs){t=setTimeout(function(){ctl.abort();},limiteMs);}
+    return fetch(url,Object.assign({credentials:"include"},opt||{},ctl?{signal:ctl.signal}:{})).then(function(r){
+      return r.json().catch(function(){return {};}).then(function(d){clearTimeout(t);d._status=r.status;return d;});
+    }).catch(function(e){clearTimeout(t);throw e;});
   }
-  function post(url,body){return api(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});}
-  function fmtData(ms){try{return new Date(ms).toLocaleDateString("pt-BR");}catch(e){return "";}}
+  function post(url,body,limiteMs){return api(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)},limiteMs);}
+  function fmtData(ms){if(!ms||!(Number(ms)>0))return "sem vencimento";try{return new Date(ms).toLocaleDateString("pt-BR");}catch(e){return "";}}
   function dinheiro(v){return "R$ "+(typeof brl==="function"?brl(v):Number(v).toFixed(2).replace(".",","));}
   function avatar(tutor){
     var tier=NIV[(MEU&&MEU.acesso&&MEU.acesso.nivel)||""]||"iniciante";
@@ -58,6 +60,7 @@
     +".cr-q{font-size:15px;font-weight:800;margin:6px 0 10px}.cr-opt{display:block;width:100%;text-align:left;font-family:inherit;font-size:14px;border:2px solid var(--border2);background:var(--surface);color:var(--text);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer;min-height:46px}.cr-opt.sel{border-color:#2563eb;background:rgba(37,99,235,.10)}"
     +".cr-bar{height:8px;border-radius:99px;background:var(--border2);overflow:hidden;margin:6px 0 12px}.cr-bar i{display:block;height:100%;background:linear-gradient(90deg,#2563eb,#38bdf8)}"
     +".cr-chat{display:flex;flex-direction:column;gap:10px;margin-top:12px;min-height:240px}.cr-msg{max-width:86%;padding:10px 13px;border-radius:16px;font-size:14px;line-height:1.55;white-space:pre-wrap;word-break:break-word}"
+    +".cr-fix{margin-top:8px;padding:6px 10px;border-radius:10px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.5);font-weight:700;font-size:13.5px;white-space:normal}"
     +".cr-msg.ai{align-self:flex-start;background:var(--sf2);border:1px solid var(--border2)}.cr-msg.me{align-self:flex-end;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff}"
     +".cr-input{position:sticky;bottom:64px;display:flex;gap:8px;align-items:flex-end;background:var(--surface);border:1.5px solid var(--border2);border-radius:16px;padding:8px;margin-top:12px}"
     +".cr-input textarea{flex:1;min-height:44px;max-height:120px;resize:none;border:none;outline:none;background:transparent;color:var(--text);font-family:inherit;font-size:15px}"
@@ -159,9 +162,16 @@
       +'</div>';
     r.innerHTML=html;cursoPintarMsgs();
   }
+  // linha de correção da tutora ("✏️ Where is the milk?") vira uma faixa destacada; o resto do texto segue normal (tudo passa por esc())
+  function msgHtml(txt){
+    return String(txt).split("\n").map(function(l){
+      var t=l.trim();if(!t)return "";
+      return /^✏️/.test(t)?'<div class="cr-fix">'+esc(t)+'</div>':esc(l);
+    }).join("\n");
+  }
   function cursoPintarMsgs(){
     var box=document.getElementById("cr-chat");if(!box||!CHAT)return;
-    box.innerHTML=CHAT.msgs.map(function(m){return '<div class="cr-msg '+(m.role==="assistant"?"ai":"me")+'">'+esc(m.content)+'</div>';}).join("")+(CHAT.busy?'<div class="cr-msg ai"><span class="spin spin-sm"></span></div>':'')+(CHAT.falhou&&!CHAT.busy?'<button class="btn btn-primary btn-sm" style="align-self:flex-start" onclick="cursoTentarDeNovo()">↻ Tentar de novo</button>':'');
+    box.innerHTML=CHAT.msgs.map(function(m){return '<div class="cr-msg '+(m.role==="assistant"?"ai":"me")+'">'+msgHtml(m.content)+'</div>';}).join("")+(CHAT.busy?'<div class="cr-msg ai"><span class="spin spin-sm"></span> <span id="cr-wait">'+esc(CHAT.espera||"A tutora está preparando a resposta…")+'</span></div>':'')+(CHAT.falhou&&!CHAT.busy?'<button class="btn btn-primary btn-sm" style="align-self:flex-start" onclick="cursoTentarDeNovo()">↻ Tentar de novo</button>':'');
     box.lastElementChild&&box.lastElementChild.scrollIntoView({block:"end",behavior:"smooth"});
   }
   // Voz do navegador: lê CADA frase no idioma certo (PT nas explicações, EN nos exemplos) — no módulo Do Zero a tutora mistura os dois.
@@ -171,7 +181,7 @@
       if(!CHAT||!CHAT.falar||!window.speechSynthesis)return;
       window.speechSynthesis.cancel();
       var nv=(MEU&&MEU.acesso&&MEU.acesso.nivel)||"";
-      var partes=String(txt).replace(/\(([^)]*)\)/g,". ($1). ").split(/(?<=[.!?])\s+/).map(function(x){return x.replace(/[()]/g,"").trim();}).filter(function(x){return x.length>0;});
+      var partes=String(txt).replace(/✏️/g,"").replace(/\(([^)]*)\)/g,". ($1). ").split(/(?<=[.!?])\s+/).map(function(x){return x.replace(/[()]/g,"").trim();}).filter(function(x){return x.length>0;});
       partes.slice(0,12).forEach(function(fr){
         var pt=PT_RE.test(fr),u=new SpeechSynthesisUtterance(fr);
         u.lang=pt?"pt-BR":"en-US";u.rate=pt?1:(nv==="iniciante"?0.8:(nv==="basico"?0.9:1));
@@ -202,7 +212,12 @@
   };
   function cursoPedirIA(){
     var C=CHAT;if(!C||C.busy)return;C.falhou=false;C.busy=true;cursoPintarMsgs();
-    post("/api/curso/chat",{moduleKey:C.mod.key,scenarioKey:C.cen.key,mensagens:C.msgs.filter(function(m){return !m.erro;}),aula:(MEU.acesso&&MEU.acesso.aula)||1}).then(function(d){aposResposta(d);}).catch(function(){C.busy=false;cursoPintarMsgs();toast("Sem conexão.","r");});
+    C.espera="A tutora está preparando a resposta…";
+    var t1=setTimeout(function(){C.espera="Está demorando mais que o normal… só mais alguns segundos.";var e=document.getElementById("cr-wait");if(e)e.textContent=C.espera;},8000);
+    var fim=function(){clearTimeout(t1);};
+    post("/api/curso/chat",{moduleKey:C.mod.key,scenarioKey:C.cen.key,mensagens:C.msgs.filter(function(m){return !m.erro;}),aula:(MEU.acesso&&MEU.acesso.aula)||1},28000)
+      .then(function(d){fim();aposResposta(d);})
+      .catch(function(){fim();C.busy=false;C.msgs.push({role:"assistant",content:"⚠️ A tutora demorou demais para responder. Toque em “Tentar de novo”.",erro:true});C.falhou=true;cursoPintarMsgs();});
   }
   window.cursoEnviar=function(){
     var C=CHAT,t=document.getElementById("cr-txt");if(!C||!t||C.busy)return;
@@ -242,7 +257,7 @@
           return ac.decodeAudioData(ab).then(function(buf){try{ac.close();}catch(e){}return paraWav(buf);});
         }).then(function(wav){
           C.busy=true;C.msgs.push({role:"user",content:"🎙️ (mensagem de voz)"});cursoPintarMsgs();
-          return post("/api/curso/voz",{moduleKey:C.mod.key,scenarioKey:C.cen.key,mensagens:C.msgs.slice(0,-1).filter(function(m){return !m.erro;}),audio:b64(wav),mime:"audio/wav",aula:(MEU.acesso&&MEU.acesso.aula)||1});
+          return post("/api/curso/voz",{moduleKey:C.mod.key,scenarioKey:C.cen.key,mensagens:C.msgs.slice(0,-1).filter(function(m){return !m.erro;}),audio:b64(wav),mime:"audio/wav",aula:(MEU.acesso&&MEU.acesso.aula)||1},40000);
         }).then(function(d){
           if(d&&d.ouvido){C.msgs[C.msgs.length-1].content="🎙️ "+d.ouvido;}
           else if(d&&!d.texto){C.msgs.pop();}
@@ -289,7 +304,7 @@
     var pr=(INFO&&INFO.precos)||{},vagas=Number(INFO&&INFO.vagasRestantes)||0,a=(MEU&&MEU.acesso)||{};
     if(!window._cursoSel||(window._cursoSel==="curso_fundador"&&vagas<=0&&!a.fundador))window._cursoSel=vagas>0?"curso_fundador":"curso_mensal";
     var sel=window._cursoSel,h='';
-    if(temAcesso())h+='<div class="cr-card" style="margin-top:0"><b>✅ Você já tem acesso ao curso</b><div class="cr-sub">Vale até '+esc(fmtData(a.ate))+'. Pagar de novo SOMA ao seu acesso atual. <a href="#" onclick="sv(\'curso\');return false">Ir para o curso →</a></div></div>';
+    if(temAcesso())h+='<div class="cr-card" style="margin-top:0"><b>✅ Você já tem acesso ao curso</b><div class="cr-sub">'+(a.ate>0?'Vale até '+esc(fmtData(a.ate))+'. Pagar de novo SOMA ao seu acesso atual.':'Acesso liberado, sem vencimento (conta admin).')+' <a href="#" onclick="sv(\'curso\');return false">Ir para o curso →</a></div></div>';
     h+='<div style="background:linear-gradient(135deg,#0b1f4d,#1d4ed8 55%,#38bdf8);color:#fff;border-radius:16px;padding:16px;margin:12px 0"><div style="font-family:\'Sora\',sans-serif;font-size:18px;font-weight:900">🎓 Inglês Para a Vida</div><div style="font-size:12.5px;opacity:.92;line-height:1.55;margin-top:4px">Converse com a tutora de IA por texto ou voz, em situações reais de H-2B/H-2A. Pagamento único por PIX — sem renovação automática.</div></div>';
     h+='<div class="cr-prices" role="radiogroup" aria-label="Plano do curso">';
     if(vagas>0||a.fundador)h+='<button type="button" role="radio" aria-checked="'+(sel==="curso_fundador")+'" class="cr-price top" style="text-align:left;cursor:pointer;font-family:inherit;color:inherit;'+(sel==="curso_fundador"?'outline:3px solid #2563eb':'')+'" onclick="cursoSelPlano(\'curso_fundador\')"><b>🏅 Aluno Fundador</b><b class="v">'+esc(dinheiro(pr.fundadorBRL))+'</b><div class="cr-sub">Pagamento único · acesso por '+esc(String(Math.round(pr.fundadorMeses/12)))+' anos'+(a.fundador?'':' · restam <b>'+esc(String(vagas))+'</b> de '+esc(String(pr.fundadorVagas))+' vagas')+'</div></button>';

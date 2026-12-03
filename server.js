@@ -16836,7 +16836,7 @@ function _gmEhRuim(m){const ate=_gmRuim.get(m);if(!ate)return false;if(Date.now(
 // RÁPIDA própria: flash-lite primeiro, 1 tentativa por modelo, 12s cada (áudio: opts.tentativaMs) e teto de 30s no total — se um modelo
 // trava, a troca pro próximo é em segundos, não em minutos. GEMINI_MODEL_RAPIDO no Render fixa o 1º da fila.
 const GEMINI_CHAT_CADEIA=["gemini-2.5-flash-lite","gemini-2.0-flash","gemini-flash-lite-latest","gemini-2.5-flash"];
-const GEMINI_CHAT_TENTATIVA_MS=12000,GEMINI_CHAT_TETO_MS=32000;
+const GEMINI_CHAT_TENTATIVA_MS=12000,GEMINI_CHAT_TETO_MS=22000;
 let _gmOkChat=null;
 async function _geminiGenerateContent(body,reqFn,opts){
   reqFn=reqFn||httpsReq;
