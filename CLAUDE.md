@@ -4873,3 +4873,12 @@ Modelo de linguagem deixa erro de digitação passar, então o **servidor confer
 (dist. de Levenshtein ≤ max(3, 40%)) — o veredito entra como mensagem do SISTEMA no fim do turno do aluno e manda apontar o erro em português, mostrar `✏️ forma certa`
 e pedir para repetir ANTES de avançar. Resposta que não é tentativa (outra pergunta/português), sem frase-alvo e transcrição de voz (🎙️) não recebem veredito.
 O formato "frase / Significa: / Pronúncia:" do `POLITICA_ENSINO_PT` é o que a conferência lê — mexer num exige mexer no outro.
+
+## 🎭 Papéis nos cenários + aviso de nível (dono, 03/12/2026 — "papéis trocados no consulado")
+
+Em TODO cenário de situação (`aluno:` em cada cenário de `curso-dados.js`: consulado, aeroporto, empregador, mercado, farmácia, trabalho…) a IA faz SÓ o outro personagem e o
+**ALUNO é SEMPRE o candidato/viajante/trabalhador/cliente/paciente** (`ROLES — NEVER SWAP THEM` no prompt). PROIBIDO mandar o aluno repetir a fala do personagem
+("Hello, I am the officer." ✗ — "Good morning, officer." ✓). Formato para iniciante em cenário (`POLITICA_PT_CENARIO`): `🎤 <personagem>: "<fala em inglês>"` + `Significa:`
+(o aluno ENTENDE a pergunta) → `👉 Você responde:` + frase CURTA do aluno + `Significa:` + `Pronúncia:` + pedir pra repetir; a conferência do servidor lê o ÚLTIMO
+`Significa:` (a frase do aluno). Cenário novo PRECISA do campo `aluno` (teste varre todos). **Aviso de nível**: aula de nível ACIMA do da conta mostra faixa âmbar (módulo e chat) com atalho
+pra aula do nível — não bloqueia; conta sem teste não recebe aviso.

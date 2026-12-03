@@ -3431,6 +3431,32 @@ async function drillAdminSettingsLegado() {
           const pzz = mk2.promptTutor({ moduleKey: "do-zero", scenarioKey: "cumprimentos", aula: 1 });
           check("✅ curso: o prompt de iniciante manda conferir LETRA POR LETRA ('Helo' ≠ 'Hello') e seguir o veredito do sistema", /LETTER BY LETTER/.test(pzz) && /'Helo' for 'Hello'/.test(pzz) && /must follow it/.test(pzz), "");
         }
+        // 🎭 03/12/2026: papéis trocados no consulado (a tutora mandava o ALUNO repetir 'Hello, I am the officer.') — o aluno é SEMPRE o candidato/trabalhador/cliente
+        {
+          const cenarios = [];
+          for (const m of mc.catalogo().length ? require("./curso-dados.js").MODULES : []) if (!m.lesson) for (const sc of m.scenarios) cenarios.push([m.key, sc]);
+          check("🎭 curso: TODO cenário de situação (consulado, aeroporto, empregador, mercado, farmácia, trabalho…) declara o papel do ALUNO — são " + cenarios.length + " cenários",
+            cenarios.length >= 26 && cenarios.every(([, sc]) => typeof sc.aluno === "string" && sc.aluno.length > 20), cenarios.filter(([, sc]) => !sc.aluno).map(([, sc]) => sc.key).join(","));
+          const sem = [];
+          for (const [mk, sc] of cenarios) for (const nv of ["iniciante", "avancado"]) {
+            const pr = mc.promptTutor({ moduleKey: mk, scenarioKey: sc.key, nivel: nv, aula: 1 });
+            if (!(pr.includes("THE STUDENT IS ALWAYS " + sc.aluno) && /NEVER SWAP THEM/.test(pr) && /never ask the student to say your character's lines/.test(pr))) sem.push(mk + "/" + sc.key + "/" + nv);
+          }
+          check("🎭 curso: o prompt de TODO cenário (conta Iniciante e Avançada) manda o aluno ser SEMPRE o candidato/cliente/trabalhador e nunca repetir a fala do personagem", sem.length === 0, sem.slice(0, 5).join(" | "));
+          const pc = mc.promptTutor({ moduleKey: "entrevista", scenarioKey: "consulado", nivel: "iniciante", aula: 1 });
+          check("🎭 curso: consulado/Iniciante ensina em português com a fala do OFICIAL como pergunta a entender (🎤 + Significa) e a resposta do ALUNO para repetir ('Good morning, officer.', nunca 'I am the officer')",
+            /NOT the officer/.test(pc) && /SITUATION ROLES/.test(pc) && /🎤/.test(pc) && /Você responde/.test(pc) && /Good morning, officer/.test(pc) && /wrong: asking the student to repeat 'Hello, I am the officer\.'/.test(pc), pc.slice(-200));
+          const cap2 = [];
+          const mk3 = require("./mod-curso.js").createCurso({ getSettings: () => ({}), listUsers: () => [], geminiGenerate: async (b) => { cap2.push(b); return { r: { status: 200, body: { candidates: [{ content: { parts: [{ text: "ok" }] } }] } }, model: "m" }; } });
+          const fala = "🎤 Oficial: \"Good morning. What is the purpose of your trip?\"\nSignifica: Bom dia. Qual o motivo da sua viagem?\n👉 Você responde:\nGood morning, officer.\nSignifica: Bom dia, oficial.\nPronúncia: gúd mór-nin, ó-fi-sêr\nAgora é com você: repita ou escreva a frase.";
+          await mk3.conversa({}, { moduleKey: "entrevista", scenarioKey: "consulado", aula: 1, mensagens: [{ role: "assistant", content: fala }, { role: "user", content: "Good mornin officer" }] });
+          const ult = cap2[0].contents[cap2[0].contents.length - 1].parts.map((x) => x.text).join("");
+          check("🎭 curso: a conferência do servidor usa a frase do ALUNO (último 'Significa:'), não a fala do oficial — 'Good mornin officer' recebe veredito de erro contra 'Good morning, officer.'",
+            /SPELLING CHECK/.test(ult) && /target phrase "Good morning, officer\."/.test(ult) && !/target phrase "Good morning\. What/.test(ult), ult.slice(0, 220));
+        }
+        const jsC2 = fs.readFileSync(path.join(__dirname, "h2b-curso.js"), "utf8");
+        check("⚠️ curso: aula ACIMA do nível da conta mostra aviso (no módulo e no chat) com atalho para uma aula do nível — sem bloquear; conta sem teste não recebe aviso falso",
+          /function avisoNivel\(m\)/.test(jsC2) && /Esta aula é acima do seu nível/.test(jsC2) && /Aula acima do seu nível/.test(jsC2) && /RANK\[m\.nivel\]<=RANK\[conta\]/.test(jsC2) && /!conta\|\|RANK\[conta\]==null/.test(jsC2), "");
         const htmlCurso = fs.readFileSync(path.join(__dirname, "curso.html"), "utf8"), jsCurso = fs.readFileSync(path.join(__dirname, "h2b-curso.js"), "utf8");
         check("🇧🇷 curso: FAQ do /curso explica que quem não sabe inglês é ENSINADO EM PORTUGUÊS (frase curta, tradução, pronúncia, repetir, corrigir em português)", /ENSINA EM PORTUGUÊS/.test(htmlCurso) && /como se pronuncia/.test(htmlCurso) && /corrige em português/.test(htmlCurso), "");
         check("📅 curso: FAQ do /curso não diz mais 'longa duração' — usa os anos reais do plano Fundador (mesmo número dos cards) e a data nula vira 'sem vencimento' (nunca 31/12/1969)",

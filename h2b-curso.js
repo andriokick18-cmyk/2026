@@ -100,10 +100,20 @@
   }
   window.cursoHome=cursoRenderHome;
 
+  // aula ACIMA do nível da conta: avisa (não bloqueia). zero=0 · basico=1 · intermediario=2 · avancado=3; conta sem teste = sem aviso (nível desconhecido)
+  var RANK={iniciante:0,zero:0,basico:1,intermediario:2,avancado:3};
+  var NOME_NIVEL={zero:"Do Zero",basico:"Básico",intermediario:"Intermediário",avancado:"Avançado"};
+  function avisoNivel(m){
+    var conta=MEU&&MEU.acesso&&MEU.acesso.nivel;
+    if(!m||!m.aula||m.nivel==null||!conta||RANK[conta]==null)return "";
+    if(RANK[m.nivel]<=RANK[conta])return "";
+    var sug=(INFO.modulos||[]).findIndex(function(x){return x.aula&&RANK[x.nivel]===RANK[conta];});
+    return '<div class="cr-card" style="border-color:#f59e0b;background:rgba(245,158,11,.10)" role="note"><b>⚠️ Esta aula é acima do seu nível</b><div class="cr-sub">Ela é do nível <b>'+esc(NOME_NIVEL[m.nivel]||m.nivel)+'</b> e o seu nível é <b>'+esc((MEU.acesso.nivelLabel||conta))+'</b>. Pode ficar difícil — a tutora vai te ajudar em português, mas o ideal é começar por uma aula do seu nível. Você pode abrir mesmo assim.'+(sug>=0?' <button class="btn btn-secondary btn-sm" style="margin-top:8px" onclick="cursoAbrirModulo('+sug+')">Ir para '+esc(INFO.modulos[sug].title)+'</button>':'')+'</div></div>';
+  }
   window.cursoAbrirModulo=function(i){
     var m=(INFO.modulos||[])[i];if(!m)return;
     var r=root();estiloUmaVez();
-    var html='<div class="cr-wrap"><button class="btn btn-secondary btn-sm" onclick="cursoHome()">← Módulos</button><div class="cr-hero" style="margin-top:12px"><h2>'+esc(m.emoji||"")+' '+esc(m.title)+'</h2><p>'+esc(m.description||"")+'</p></div><div class="cr-card"><h3>Escolha a situação</h3><div class="cr-grid">';
+    var html='<div class="cr-wrap"><button class="btn btn-secondary btn-sm" onclick="cursoHome()">← Módulos</button><div class="cr-hero" style="margin-top:12px"><h2>'+esc(m.emoji||"")+' '+esc(m.title)+'</h2><p>'+esc(m.description||"")+'</p></div>'+avisoNivel(m)+'<div class="cr-card"><h3>Escolha a situação</h3><div class="cr-grid">';
     m.cenarios.forEach(function(c,j){html+='<button class="cr-mod" onclick="cursoComecar('+i+','+j+')"><b>'+esc(c.title)+'</b><span>'+(m.aula?'Aula guiada':'Conversa de prática')+'</span></button>';});
     html+='</div></div></div>';
     r.innerHTML=html;window.scrollTo(0,0);
@@ -153,6 +163,7 @@
     var html='<div class="cr-wrap"><div style="display:flex;align-items:center;gap:10px"><button class="btn btn-secondary btn-sm" onclick="cursoSair()">← Sair</button>'
       +'<img class="cr-av" src="'+esc(avatar(C.tutor))+'" alt="" width="44" height="44"><div style="flex:1;min-width:0"><b style="font-size:14px">'+esc(C.tutor==="marcus"?"Marcus":"Sofia")+'</b><div class="cr-sub" style="margin:0">'+esc(C.mod.title)+' · '+esc(C.cen.title)+'</div></div>'
       +'<button class="cr-ib sec" id="cr-spk" title="Ouvir as respostas" aria-label="Ouvir as respostas" onclick="cursoAlternarFala()">'+(C.falar?'🔊':'🔇')+'</button></div>';
+    if(avisoNivel(C.mod))html+='<div class="cr-sub" style="margin-top:8px;color:#b45309;font-weight:700">⚠️ Aula acima do seu nível — se ficar difícil, volte para uma aula do seu nível.</div>';
     if(!temAcesso())html+='<div class="cr-sub" style="margin-top:8px" id="cr-gratis">🎁 Mensagens grátis restantes: <b>'+esc(String(MEU.gratisRestantes))+'</b></div>';
     html+='<div class="cr-chat" id="cr-chat" aria-live="polite"></div>'
       +'<div class="cr-input"><button class="cr-ib sec" id="cr-mic" title="Falar" aria-label="Gravar minha voz" onclick="cursoGravar()">🎙️</button>'
