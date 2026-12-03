@@ -4799,3 +4799,29 @@ PÚBLICAS /aprenda/* (SEO, v981) continuam — usam o mesmo fragmento. **Dois ca
 vermelho forte, contorno dourado quando ativo), cada um com SETINHA animada apontando (`@keyframes tvSeta`; `prefers-reduced-motion` desliga); o guia
 tem botão "Prefere assistir? Veja os vídeos do Diego". i18n: tut_t/tv_tab (novos valores) + tut_tab_sub/tv_tab_sub/tv_b0/tv_b1/tv_pref nas 3 línguas; chaves
 mortas si_aprenda/mm_aprenda removidas. sw v248.
+
+## 📌 ORDENS PERMANENTES DO DONO (Andrio, 03/12/2026 — "é uma ordem para sempre")
+
+1. **Tudo que o dono mandar fazer é SALVO na memória do projeto, pra sempre** — este arquivo (CLAUDE.md) é a memória que toda sessão
+   carrega. Ordem nova do dono = vira item aqui na MESMA entrega, nunca só na conversa.
+2. **Terminou de editar QUALQUER coisa no site → COMMIT AUTOMÁTICO**, sem esperar o dono pedir (mensagem em PT-BR contando o porquê,
+   com os trailers da casa). Antes: `npm test` (e `npm run sw-bump` se mexeu em index.html/admin.html/app.js/h2b-extras/h2b-curso.js).
+   O push para `main` (deploy no Render) segue o fluxo já combinado: commit + push ao fim de cada entrega concluída.
+3. Só se trabalha no repositório **2026** (ver ordens anteriores) — nunca em outro, nunca force-push.
+
+## 🎓 Curso de Inglês "Inglês Para a Vida" dentro do H2BApply (dono, 03/12/2026)
+
+Vindo do app do sócio Diego (Next.js/Firebase/OpenAI), reescrito AQUI: mesma conta, **Gemini** do site (nada de OpenAI), pagamento pelo
+fluxo de pedidos/PIX/comprovante. Arquivos: `mod-curso.js` (lógica: preços, acesso, teste de nível, prompts da tutora), `curso-dados.js`
+(8 módulos + banco de 74 perguntas — ao mexer, cada pergunta precisa ter UMA única resposta certa), `h2b-curso.js` (front, pt-only, fora do
+extrator i18n), `curso.html` (página pública `/curso`), `img/curso-*.jpg` (tutores). Regras: (1) acesso mora em `u.curso`
+(`acessoAte`, `fundador`, `nivel`, `gratisUsadas`) — **NUNCA** dias de VIP; (2) pedido `tipo:"curso"`, plano `curso_fundador|curso_mensal`, preço
+SEMPRE do servidor (`CURSO.precos()`, editável em Admin → Sistema → Curso de inglês); sem ativação provisória; reconciliação do boot ignora
+curso; aprovação concede acesso + entrada no caixa; cancelar desfaz SÓ o que o pedido concedeu (`pd.cursoConcedido`); (3) vagas de Aluno
+Fundador: o mesmo aluno renovar não consome vaga; esgotou = 409; (4) teste de nível é corrigido NO SERVIDOR; (5) sem acesso = 10 mensagens
+grátis, depois 402 paywall; (6) Planos tem 2 abas (Envio de vagas × Curso) e o checkout é compartilhado (`_planRow`, `window._cursoRows`);
+`cursoComprar()` abre direto a aba Curso; (7) botão **azul metálico** do curso fica logo abaixo do botão do guia grátis (landing, sidebar,
+Home, menu ☰); (8) a tutora nunca dá aconselhamento jurídico (cenário "relatar problema" manda procurar o Dept. do Trabalho/entidade). Teste no
+navegador real (Playwright, script fora do repo, `TEST_LOGIN_TOKEN` ≥20 chars, `#app.inert` nos modais de 1º acesso): 42/42 (desktop+celular).
+Pendente: landing — limpeza maior (Instagram na 1ª dobra, frase verde em caixa-alta, contadores); resumo no fim da conversa; limite diário de
+mensagens do pago; avisos de liberação/vencimento. 4 checks "v174 H-2A" já falhavam antes (dependem de dados da planilha).
