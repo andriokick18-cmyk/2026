@@ -4865,3 +4865,11 @@ No módulo **Do Zero** (qualquer nível de conta) e para conta de nível **Inici
 Em situação (mercado etc.) ensina primeiro a frase da cena e depois faz o papel UMA fala por vez. Níveis acima (Básico+) seguem em inglês, com português se o aluno
 pedir. Código: `POLITICA_ENSINO_PT`/`ensinaEmPortugues()` em `mod-curso.js` (vence o "reply only in English", o "nunca peça pra repetir" e o limite de palavras do
 CORE). FAQ do `/curso` descreve esse método. PROIBIDO reverter sem ordem nova.
+
+## ✅ Conferência da frase do aluno (dono, 03/12/2026 — "escrevi 'Helo' e ela disse 'você escreveu certinho'")
+
+Modelo de linguagem deixa erro de digitação passar, então o **servidor confere**: `veredito()` (mod-curso.js) pega a frase-alvo (a linha logo acima de `Significa:` na
+última fala da tutora) e compara com o que o aluno escreveu (sem maiúscula/pontuação/acento): idêntica = "certo" (elogia e avança); parecida mas diferente = "erro"
+(dist. de Levenshtein ≤ max(3, 40%)) — o veredito entra como mensagem do SISTEMA no fim do turno do aluno e manda apontar o erro em português, mostrar `✏️ forma certa`
+e pedir para repetir ANTES de avançar. Resposta que não é tentativa (outra pergunta/português), sem frase-alvo e transcrição de voz (🎙️) não recebem veredito.
+O formato "frase / Significa: / Pronúncia:" do `POLITICA_ENSINO_PT` é o que a conferência lê — mexer num exige mexer no outro.

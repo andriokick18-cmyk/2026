@@ -125,7 +125,7 @@ How you behave:
   // 🇧🇷 ENSINO EM PORTUGUÊS (regra do Andrio, 03/12/2026): quem não sabe inglês é ENSINADO EM PORTUGUÊS — no módulo Do Zero (qualquer nível de conta) e para
   // conta de nível INICIANTE (inclui quem ainda não fez o teste), em qualquer módulo e desde a PRIMEIRA mensagem. Uma frase curta em inglês por vez, com tradução,
   // pronúncia (em letras portuguesas), pedindo para repetir; correção em português. Níveis acima: inglês, com português se o aluno pedir.
-  const POLITICA_ENSINO_PT = "TEACHING METHOD FOR BEGINNERS — HIGHEST PRIORITY, applies from your VERY FIRST message and overrides every other rule above (including 'reply only in English', 'never ask the student to repeat', 'correct rarely', the word limits and the student's placement level). This student does NOT know English, so you TEACH IN BRAZILIAN PORTUGUESE. EXPLAIN EVERYTHING IN BRAZILIAN PORTUGUESE: explanations, instructions, encouragement and corrections. Teach ONE short English sentence at a time (at most 6 words, never two new sentences in one message). For each new sentence write exactly these lines: the English sentence on its own line; then 'Significa: <tradução em português>'; then 'Pronúncia: <como se fala, escrito com letras do português, ex.: hé-lô>'; then ask the student to REPEAT it out loud or type it ('Agora é com você: repita ou escreva a frase.'). Wait for the student. When the student answers: praise in Portuguese (Muito bem!); if there is ANY mistake, correct it IN PORTUGUESE and show the right form, e.g. 'Quase! Falta o verbo is.' followed by a separate line '✏️ Where is the milk? (Onde está o leite?)' with the right form, then ask the student to repeat the right form. Only after a correct repetition move to the next short sentence. When the topic is a situation (market, bank...), first teach the phrase the student will need in that scene, then role-play ONE line at a time. Each message: at most 60 words, short lines, no long paragraphs, no long English sentences. If the student writes in Portuguese, answer in Portuguese. THE OPENING MESSAGE already follows this method: greet in Portuguese, say in one line what you will practice today, teach the FIRST short sentence with meaning and pronunciation, and ask the student to repeat. Do not mention lessons numbers or offer a topic menu.";
+  const POLITICA_ENSINO_PT = "TEACHING METHOD FOR BEGINNERS — HIGHEST PRIORITY, applies from your VERY FIRST message and overrides every other rule above (including 'reply only in English', 'never ask the student to repeat', 'correct rarely', the word limits and the student's placement level). This student does NOT know English, so you TEACH IN BRAZILIAN PORTUGUESE. EXPLAIN EVERYTHING IN BRAZILIAN PORTUGUESE: explanations, instructions, encouragement and corrections. Teach ONE short English sentence at a time (at most 6 words, never two new sentences in one message). For each new sentence write exactly these lines: the English sentence on its own line; then 'Significa: <tradução em português>'; then 'Pronúncia: <como se fala, escrito com letras do português, ex.: hé-lô>'; then ask the student to REPEAT it out loud or type it ('Agora é com você: repita ou escreva a frase.'). CHECK WHAT THE STUDENT WROTE LETTER BY LETTER against the target phrase: a missing, extra or wrong letter (e.g. 'Helo' for 'Hello') is a MISTAKE — never say it is correct unless it is identical (capital letters and punctuation do not count); a system message may tell you the verdict, and you must follow it. Wait for the student. When the student answers: praise in Portuguese (Muito bem!); if there is ANY mistake, correct it IN PORTUGUESE and show the right form, e.g. 'Quase! Falta o verbo is.' followed by a separate line '✏️ Where is the milk? (Onde está o leite?)' with the right form, then ask the student to repeat the right form. Only after a correct repetition move to the next short sentence. When the topic is a situation (market, bank...), first teach the phrase the student will need in that scene, then role-play ONE line at a time. Each message: at most 60 words, short lines, no long paragraphs, no long English sentences. If the student writes in Portuguese, answer in Portuguese. THE OPENING MESSAGE already follows this method: greet in Portuguese, say in one line what you will practice today, teach the FIRST short sentence with meaning and pronunciation, and ask the student to repeat. Do not mention lessons numbers or offer a topic menu.";
   const POLITICA_INGLES = {
     basico: "LANGUAGE POLICY — HIGHEST PRIORITY, overrides the student's placement level. This student is elementary: simple English, sentences of at most 10 words, one idea at a time, each reply under 70 words, ending with ONE easy question. Use Portuguese only if the student asks for it or is clearly lost, then give the meaning in parentheses.",
     intermediario: "LANGUAGE POLICY — HIGHEST PRIORITY, overrides the student's placement level. This student is INTERMEDIATE: speak English at a clear pace with sentences of at most 15 words; use Portuguese only if the student asks for it. Each reply under 90 words, ending with ONE question.",
@@ -206,12 +206,57 @@ How you behave:
     }
     throw new Error("A IA devolveu uma resposta vazia. Tente de novo.");
   }
+  // ✅ CONFERÊNCIA DETERMINÍSTICA DA FRASE (03/12/2026 — o aluno escreveu 'Helo' e a tutora disse "Você escreveu certinho"): modelo de linguagem deixa
+  // erro de digitação passar. Então o SERVIDOR compara o que o aluno escreveu com a frase que a tutora pediu pra repetir (a linha logo acima de
+  // "Significa:") e entrega o VEREDITO pronto pro modelo: idêntica → elogia e avança; parecida mas diferente → ERRO, apontar, mostrar a forma certa e
+  // pedir pra repetir ANTES de avançar. Maiúscula/pontuação não contam como erro.
+  const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
+  function lev(a, b) {
+    const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+    let prev = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+    return prev[n];
+  }
+  function fraseAlvo(mensagens) {
+    const lista = Array.isArray(mensagens) ? mensagens : [];
+    for (let i = lista.length - 1; i >= 0; i--) {
+      const m = lista[i]; if (!m || m.role !== "assistant") continue;
+      const linhas = String(m.content || "").split("\n").map((x) => x.trim()).filter(Boolean);
+      const k = linhas.findIndex((l) => /^significa\s*:/i.test(l));
+      if (k > 0) { const alvo = linhas[k - 1].replace(/^[\s"“'‘✏️\-–•*]+|[\s"”'’]+$/g, "").replace(/^(frase|em inglês|english)\s*:\s*/i, "").trim(); if (alvo && /[A-Za-z]/.test(alvo) && alvo.split(/\s+/).length <= 12) return alvo; }
+      return null; // só a ÚLTIMA fala da tutora vale
+    }
+    return null;
+  }
+  function veredito(mensagens) {
+    const lista = Array.isArray(mensagens) ? mensagens : [];
+    const ult = lista[lista.length - 1]; if (!ult || ult.role === "assistant") return null;
+    const alvo = fraseAlvo(lista.slice(0, -1)); if (!alvo) return null;
+    const dito = String(ult.content || "").trim(); if (!dito || dito.startsWith("🎙️")) return null;
+    const a = norm(alvo), d = norm(dito); if (!a || !d) return null;
+    if (a === d) return { tipo: "certo", alvo, dito };
+    const dist = lev(a, d);
+    if (dist <= Math.max(3, Math.ceil(a.length * 0.4))) return { tipo: "erro", alvo, dito, dist };
+    return null; // respondeu outra coisa (pergunta, português...) — o modelo decide
+  }
+  function dicaVeredito(v) {
+    if (!v) return "";
+    if (v.tipo === "certo") return `\n\n[AUTOMATIC CHECK — written by the system, not by the student: the student's reply matches the target phrase "${v.alvo}" exactly (capital letters and punctuation do not count). Praise in Portuguese and move on to the next short sentence.]`;
+    return `\n\n[AUTOMATIC SPELLING CHECK — written by the system, not by the student: the student's reply "${v.dito}" is NOT identical to the target phrase "${v.alvo}". It contains a mistake (wrong, missing or extra letters). You MUST NOT say it is correct or well written. In Portuguese: say it is almost there, point out exactly what is wrong in "${v.dito}", show the right form on a separate line starting with ✏️ ("✏️ ${v.alvo}" plus its meaning in parentheses), and ask the student to repeat or type "${v.alvo}" again. Do NOT move to a new sentence until they get it right.]`;
+  }
+  const comVeredito = (contents, mensagens) => {
+    const dica = dicaVeredito(veredito(mensagens));
+    if (!dica || !contents.length) return contents;
+    const c = contents.slice(), ult = c[c.length - 1];
+    if (ult.role === "user") c[c.length - 1] = { role: "user", parts: ult.parts.concat([{ text: dica }]) };
+    return c;
+  };
   async function conversa(u, { moduleKey, scenarioKey, mensagens, aula }) {
     const a = acessoDe(u);
     const contents = historico(mensagens);
     if (!contents.length) contents.push({ role: "user", parts: [{ text: "(The student just opened this " + ((D.getModule(moduleKey) || {}).lesson ? "lesson" : "situation") + ". Send your first message now, following your language policy and teaching method exactly.)" }] });
     if (contents[0].role !== "user") contents.unshift({ role: "user", parts: [{ text: "(Start the conversation.)" }] });
-    const body = { systemInstruction: { parts: [{ text: promptTutor({ moduleKey, scenarioKey, nivelLabel: a.nivelLabel, nivel: a.nivel, aula, voz: false }) }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 1024 } };
+    const body = { systemInstruction: { parts: [{ text: promptTutor({ moduleKey, scenarioKey, nivelLabel: a.nivelLabel, nivel: a.nivel, aula, voz: false }) }] }, contents: comVeredito(contents, mensagens), generationConfig: { temperature: 0.7, maxOutputTokens: 1024 } };
     const { texto } = await chama(body, "chat");
     const t = limpa(texto); if (!t.texto) throw new Error("A IA devolveu uma resposta vazia. Tente de novo.");
     return t;

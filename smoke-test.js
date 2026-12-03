@@ -3411,6 +3411,26 @@ async function drillAdminSettingsLegado() {
         check("✏️ curso: a linha de correção da tutora vira faixa destacada no chat (escapada por esc()) e não é lida em voz alta com o emoji", /cr-fix/.test(fs.readFileSync(path.join(__dirname, "h2b-curso.js"), "utf8")) && /\^✏️/.test(fs.readFileSync(path.join(__dirname, "h2b-curso.js"), "utf8")), "");
         const pm2 = mc.promptTutor({ moduleKey: "dia-a-dia", scenarioKey: "mercado", aula: 1 });
         check("🎬 curso: cenário sem teste de nível feito é tratado como INICIANTE (apoio em português), nunca como avançado", METODO.test(pm2) && EM_PT.test(pm2), "");
+        // ✅ 03/12/2026: o aluno escreveu 'Helo' e a tutora disse "você escreveu certinho" — o SERVIDOR compara com a frase pedida e entrega o veredito
+        {
+          const cap = [];
+          const mk2 = require("./mod-curso.js").createCurso({ getSettings: () => ({}), listUsers: () => [], geminiGenerate: async (b) => { cap.push(b); return { r: { status: 200, body: { candidates: [{ content: { parts: [{ text: "ok" }] } }] } }, model: "m" }; } });
+          const tutMsg = "Muito bem!\nHello\nSignifica: Olá\nPronúncia: hé-lô\nAgora é com você: repita ou escreva a frase.";
+          const dica = async (txt, msgs) => { cap.length = 0; await mk2.conversa({}, { moduleKey: "do-zero", scenarioKey: "cumprimentos", aula: 1, mensagens: msgs || [{ role: "assistant", content: tutMsg }, { role: "user", content: txt }] }); const ps = cap[0].contents[cap[0].contents.length - 1].parts; return ps.length > 1 ? ps[1].text : ""; };
+          const dHelo = await dica("Helo");
+          check("✅ curso: 'Helo' no lugar de 'Hello' → o servidor manda o veredito ERRO ao modelo: NÃO dizer que está certo, apontar a letra, mostrar '✏️ Hello' e pedir pra repetir ANTES de avançar",
+            /SPELLING CHECK/.test(dHelo) && /NOT identical/.test(dHelo) && /MUST NOT say it is correct/.test(dHelo) && /✏️ Hello/.test(dHelo) && /Do NOT move to a new sentence/.test(dHelo) && /repeat or type "Hello"/.test(dHelo), dHelo.slice(0, 200));
+          const dOk = await dica("hello!");
+          check("✅ curso: maiúscula/pontuação NÃO contam como erro ('hello!' = 'Hello') → veredito CERTO, elogia e avança", /matches the target phrase "Hello" exactly/.test(dOk) && !/SPELLING/.test(dOk), dOk.slice(0, 160));
+          const dOutra = await dica("Bom dia, não entendi");
+          check("✅ curso: resposta que não é tentativa da frase (outra pergunta/português) NÃO recebe veredito — o modelo decide", dOutra === "", dOutra.slice(0, 80));
+          const dSem = await dica("Helo", [{ role: "assistant", content: "Olá! Vamos começar a aula de cumprimentos?" }, { role: "user", content: "Helo" }]);
+          check("✅ curso: sem frase-alvo na última fala da tutora (sem 'Significa:') não há veredito automático", dSem === "", dSem.slice(0, 80));
+          const dVoz = await dica("x", [{ role: "assistant", content: tutMsg }, { role: "user", content: "🎙️ Helo" }]);
+          check("✅ curso: transcrição de voz (🎙️) não passa pela conferência de digitação", dVoz === "", dVoz.slice(0, 80));
+          const pzz = mk2.promptTutor({ moduleKey: "do-zero", scenarioKey: "cumprimentos", aula: 1 });
+          check("✅ curso: o prompt de iniciante manda conferir LETRA POR LETRA ('Helo' ≠ 'Hello') e seguir o veredito do sistema", /LETTER BY LETTER/.test(pzz) && /'Helo' for 'Hello'/.test(pzz) && /must follow it/.test(pzz), "");
+        }
         const htmlCurso = fs.readFileSync(path.join(__dirname, "curso.html"), "utf8"), jsCurso = fs.readFileSync(path.join(__dirname, "h2b-curso.js"), "utf8");
         check("🇧🇷 curso: FAQ do /curso explica que quem não sabe inglês é ENSINADO EM PORTUGUÊS (frase curta, tradução, pronúncia, repetir, corrigir em português)", /ENSINA EM PORTUGUÊS/.test(htmlCurso) && /como se pronuncia/.test(htmlCurso) && /corrige em português/.test(htmlCurso), "");
         check("📅 curso: FAQ do /curso não diz mais 'longa duração' — usa os anos reais do plano Fundador (mesmo número dos cards) e a data nula vira 'sem vencimento' (nunca 31/12/1969)",
