@@ -3370,6 +3370,25 @@ async function drillAdminSettingsLegado() {
       const aval = _mc.avaliaTeste(gab);
       check("🎓 curso: teste de nível — gabarito completo vira AVANÇADO e erro total vira INICIANTE (correção no servidor)",
         _sort.length === 14 && aval.nivel.key === "avancado" && _mc.avaliaTeste(gab.map((x) => ({ id: x.id, resposta: "zzz" }))).nivel.key === "iniciante", JSON.stringify({ n: _sort.length, nivel: aval.nivel.key, pct: aval.pct }));
+      // 🛠️ 03/12/2026 (502 em produção): a tutora sobrevive a modelo que pensa demais (texto vazio por MAX_TOKENS) e a modelo que
+      // recusa systemInstruction — e o erro REAL fica guardado pro admin ver.
+      {
+        const chamadas = [];
+        const mk = (fn) => require("./mod-curso.js").createCurso({ getSettings: () => ({}), listUsers: () => [], geminiGenerate: async (b) => { chamadas.push(b); return fn(chamadas.length, b); } });
+        const ok200 = (t) => ({ r: { status: 200, body: { candidates: [{ content: { parts: [{ text: t }] } }] } }, model: "m" });
+        const vazio = { r: { status: 200, body: { candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [] } }] } }, model: "m" };
+        const c1 = mk((n) => (n === 1 ? vazio : ok200("Hello there!")));
+        const r1 = await c1.conversa({}, { moduleKey: "do-zero", scenarioKey: "cumprimentos", mensagens: [], aula: 1 });
+        check("🛠️ curso/IA: resposta VAZIA por MAX_TOKENS refaz a chamada com teto maior e entrega a resposta (era o 502 em produção)",
+          r1.texto === "Hello there!" && chamadas.length === 2 && chamadas[1].generationConfig.maxOutputTokens > chamadas[0].generationConfig.maxOutputTokens && c1.ultimoErro()?.finishReason === "MAX_TOKENS", JSON.stringify(c1.ultimoErro()));
+        chamadas.length = 0;
+        const c2 = mk((n, b) => (b.systemInstruction ? { r: { status: 400, body: { error: { message: "Developer instruction is not enabled for this model" } } }, model: "m" } : ok200("Hi!")));
+        const r2 = await c2.conversa({}, { moduleKey: "do-zero", scenarioKey: "cumprimentos", mensagens: [], aula: 1 });
+        check("🛠️ curso/IA: modelo que recusa systemInstruction (400) refaz com a instrução embutida na 1ª mensagem", r2.texto === "Hi!" && !chamadas[1].systemInstruction && /INSTRUCTIONS/.test(chamadas[1].contents[0].parts[0].text), JSON.stringify(chamadas.length));
+        const c3 = mk(() => ({ r: { status: 429, body: { error: { message: "Quota exceeded" } } }, model: "m" }));
+        let e3 = ""; try { await c3.conversa({}, { moduleKey: "do-zero", scenarioKey: "cumprimentos", mensagens: [], aula: 1 }); } catch (e) { e3 = e.message; }
+        check("🛠️ curso/IA: erro da Google (429) vira mensagem clara pro aluno e o erro REAL (status+mensagem) fica guardado", /Limite de uso/.test(e3) && c3.ultimoErro()?.status === 429 && /Quota/.test(c3.ultimoErro()?.msg || ""), e3 + JSON.stringify(c3.ultimoErro()));
+      }
       await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "aluno-curso@test.com", name: "Aluno Curso" });
       const tGet = await get("/api/curso/teste");
       check("🎓 curso: GET teste traz 14 perguntas sem o campo do gabarito", tGet.json?.perguntas?.length === 14 && !/correct/i.test(tGet.body), tGet.body.slice(0, 120));
@@ -10566,10 +10585,10 @@ async function drillAdminSettingsLegado() {
     check("🔁 v199-L19: o pedido com ativação provisória atravessa o deploy inteiro — continua PENDENTE na mesa do admin e o cliente continua com o plano ativo (era exatamente o cenário 'paguei e o site reiniciou')",
       _b2StAntes?.needsPlan === false && !!_b2Achado && _b2Achado.status === "pendente" && _b2St.json?.needsPlan === false,
       JSON.stringify({ antes: _b2StAntes?.needsPlan, pedido: _b2Achado?.status, depois: _b2St.json?.needsPlan, id: _b2PedId }));
-    // Sessão de LOGIN cai de propósito (decisão do dono, ver _loadSessionsFromDisk).
-    check("🔁 v199-L19: a sessão de login NÃO sobrevive ao reinício — e isso é DE PROPÓSITO (todos entram de novo a cada deploy); o log do boot declara a decisão em vez de deixar parecer bug",
-      /\[sessions\] 🔒 Deploy detectado/.test(_log2),
-      "o boot não declarou mais o descarte das sessões de login");
+    // Sessão de LOGIN SOBREVIVE ao deploy (ordem do dono, 03/12/2026 — revoga o KB-078); o log do boot declara quantas voltaram.
+    check("🔁 v199-L19: a sessão de login SOBREVIVE ao reinício (ordem do dono 03/12/2026) — o log do boot declara quantas sessões foram restauradas em vez de deixar parecer bug",
+      /\[sessions\] 🔐 Boot: \d+ sessão\(ões\) restaurada\(s\)/.test(_log2),
+      "o boot não declarou a restauração das sessões de login");
     COOKIE = _cookieAntes;
     await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "smoke@test.com", isAdmin: true });
 
@@ -10874,6 +10893,36 @@ async function drillAdminSettingsLegado() {
 
     // 🛟 v191 LOTE 9 — drill de restauração de backup (servidor e disco só dele)
     await drillRestauracaoBackup();
+
+    // 🔐 ORDEM DO DONO (03/12/2026): a sessão de login SOBREVIVE ao deploy (revoga o KB-078). Drill real: login → SIGTERM (o que o
+    // Render manda no deploy) → servidor sobe de novo no MESMO disco → o mesmo cookie continua valendo; e logout depois do reboot invalida.
+    {
+      const DATA_S = fs.mkdtempSync(path.join(os.tmpdir(), "h2b-sess-")), PORT_S = PORT + 41, BASE_S = `http://127.0.0.1:${PORT_S}`;
+      let cookieS = "", srvS = null;
+      const reqS = (method, p, payload) => new Promise((resolve, reject) => {
+        const body = payload === undefined ? null : JSON.stringify(payload);
+        const r = http.request(BASE_S + p, { method, headers: { ...(body ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } : {}), ...(cookieS ? { Cookie: cookieS } : {}) } }, (res) => {
+          const sc = res.headers["set-cookie"]; if (sc && sc.length) cookieS = sc[0].split(";")[0];
+          let b = ""; res.on("data", (c) => (b += c)); res.on("end", () => { let json = null; try { json = JSON.parse(b); } catch {} resolve({ status: res.statusCode, body: b, json }); });
+        }); r.on("error", reject); if (body) r.write(body); r.end();
+      });
+      const subirS = () => { srvS = spawnServidor({ PORT: String(PORT_S), DATA_DIR: DATA_S, STORAGE: "json", TEST_LOGIN_TOKEN: TEST_TOKEN, DATA_ENC_KEY: "smoke-enc-key-1234567890" }, () => {}); return esperarNoAr(() => reqS("GET", "/api/status"), 40_000); };
+      try {
+        await subirS();
+        await reqS("POST", "/api/test/login", { token: TEST_TOKEN, email: "sessao-deploy@test.com", name: "Sessao Deploy" });
+        const antes = await reqS("GET", "/api/status");
+        const p = srvS; srvS = null; await matarServidor(p, "SIGTERM");
+        await subirS();
+        const depois = await reqS("GET", "/api/status");
+        check("🔐 sessão de login SOBREVIVE ao deploy: login → SIGTERM → reboot no mesmo disco → o mesmo cookie continua logado (ordem do dono 03/12/2026)",
+          antes.json?.connected === true && depois.json?.connected === true, JSON.stringify({ antes: antes.json?.connected, depois: depois.json?.connected, st: depois.status }));
+        await reqS("POST", "/api/disconnect", {});
+        const p2 = srvS; srvS = null; await matarServidor(p2, "SIGTERM");
+        await subirS();
+        const fim = await reqS("GET", "/api/status");
+        check("🔐 logout continua valendo depois de outro reboot (sessão encerrada não ressuscita do disco)", fim.json?.connected !== true, JSON.stringify(fim.json).slice(0, 120));
+      } finally { await matarServidor(srvS, "SIGKILL"); }
+    }
 
     await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "cliente@test.com" });
 

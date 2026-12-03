@@ -126,15 +126,55 @@ How you behave:
   function limpa(t) { const m = String(t || "").match(MARCA_NIVEL); return { texto: String(t || "").replace(MARCA_NIVEL, "").trim(), ajuste: m ? m[1].toLowerCase() : null }; }
   const historico = (msgs) => (Array.isArray(msgs) ? msgs : []).slice(-20).map((m) => ({ role: m && m.role === "assistant" ? "model" : "user", parts: [{ text: String((m && m.content) || "").slice(0, 1500) }] })).filter((m) => m.parts[0].text);
 
+  // ── chamada ao Gemini COM diagnóstico real (03/12/2026 — 502 em produção): modelos "thinking" (2.5) gastam o teto de saída
+  // pensando e devolvem texto VAZIO; alguns modelos recusam systemInstruction. Tenta de novo com folga de tokens e, se preciso, com a
+  // instrução embutida na 1ª mensagem. O erro REAL (status, mensagem da Google, finishReason) é guardado em `ultimoErro` (admin vê) e logado.
+  let ultimoErro = null;
+  function registraErro(tag, info) {
+    ultimoErro = { quando: Date.now(), tag, ...info };
+    try { console.error(`[curso] ❌ ${tag}: ${JSON.stringify(info).slice(0, 500)}`); } catch (e) { /* log nunca derruba */ }
+    try { if (deps.onErro) deps.onErro(ultimoErro); } catch (e) { /* idem */ }
+  }
+  const motivo = (r) => String((r && r.body && r.body.error && r.body.error.message) || "").replace(/\s+/g, " ").slice(0, 200);
+  const embuteInstrucao = (body) => {
+    const sys = body.systemInstruction && body.systemInstruction.parts ? body.systemInstruction.parts.map((x) => x.text || "").join("\n") : "";
+    const c = (body.contents || []).map((x) => ({ role: x.role, parts: x.parts.slice() }));
+    if (c.length && sys) c[0].parts = [{ text: "[INSTRUCTIONS — follow them strictly]\n" + sys + "\n[END INSTRUCTIONS]\n\n" }].concat(c[0].parts);
+    return { contents: c, generationConfig: body.generationConfig };
+  };
+  async function chama(body, tag) {
+    let b = body;
+    for (let tent = 1; tent <= 3; tent++) {
+      let g;
+      try { g = await geminiGenerate(b); }
+      catch (e) { registraErro(tag, { fase: "rede/todos os modelos falharam", erro: String(e.message || e).slice(0, 300) }); throw new Error("A IA não respondeu agora. Tente de novo em instantes."); }
+      const r = g && g.r;
+      if (!r || r.status !== 200) {
+        const msg = motivo(r);
+        registraErro(tag, { fase: "HTTP", status: r ? r.status : null, modelo: g && g.model, msg, tentativa: tent });
+        if (r && r.status === 400 && /instruction|system|thinking|unknown name/i.test(msg) && b === body) { b = embuteInstrucao(body); continue; }
+        const dica = r && (r.status === 401 || r.status === 403 || /api key/i.test(msg)) ? "A chave da IA está inválida ou sem permissão." : r && r.status === 429 ? "Limite de uso da IA atingido, tente em alguns minutos." : "A IA não respondeu agora. Tente de novo em instantes.";
+        throw new Error(dica);
+      }
+      const texto = textoDe(r), cand = r.body && r.body.candidates && r.body.candidates[0];
+      if (texto) return { texto, g };
+      const fim = (cand && cand.finishReason) || (r.body && r.body.promptFeedback && r.body.promptFeedback.blockReason) || "sem candidatos";
+      registraErro(tag, { fase: "resposta vazia", finishReason: fim, modelo: g.model, tentativa: tent });
+      // MAX_TOKENS (modelo pensou demais): dobra o teto e tenta de novo; bloqueio de segurança não adianta repetir
+      if (/MAX_TOKENS/i.test(fim)) { b = { ...b, generationConfig: { ...(b.generationConfig || {}), maxOutputTokens: Math.min(4096, ((b.generationConfig && b.generationConfig.maxOutputTokens) || 400) * 4) } }; continue; }
+      if (tent < 2) continue;
+      throw new Error("A IA devolveu uma resposta vazia. Tente de novo.");
+    }
+    throw new Error("A IA devolveu uma resposta vazia. Tente de novo.");
+  }
   async function conversa(u, { moduleKey, scenarioKey, mensagens, aula }) {
     const a = acessoDe(u);
     const contents = historico(mensagens);
     if (!contents.length) contents.push({ role: "user", parts: [{ text: "(The student just opened the lesson. Start the conversation now.)" }] });
     if (contents[0].role !== "user") contents.unshift({ role: "user", parts: [{ text: "(Start the conversation.)" }] });
-    const body = { systemInstruction: { parts: [{ text: promptTutor({ moduleKey, scenarioKey, nivelLabel: a.nivelLabel, aula, voz: false }) }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 400 } };
-    const g = await geminiGenerate(body);
-    if (!g || !g.r || g.r.status !== 200) throw new Error("A IA não respondeu agora. Tente de novo em instantes.");
-    const t = limpa(textoDe(g.r)); if (!t.texto) throw new Error("A IA devolveu uma resposta vazia. Tente de novo.");
+    const body = { systemInstruction: { parts: [{ text: promptTutor({ moduleKey, scenarioKey, nivelLabel: a.nivelLabel, aula, voz: false }) }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 1024 } };
+    const { texto } = await chama(body, "chat");
+    const t = limpa(texto); if (!t.texto) throw new Error("A IA devolveu uma resposta vazia. Tente de novo.");
     return t;
   }
   // voz: o aluno manda um áudio WAV (gravado no navegador); o Gemini OUVE o áudio, devolve o que entendeu + a resposta
@@ -146,16 +186,17 @@ How you behave:
     const body = {
       systemInstruction: { parts: [{ text: promptTutor({ moduleKey, scenarioKey, nivelLabel: a.nivelLabel, aula, voz: true }) + '\n\nReturn JSON with two fields: "heard" = a faithful transcript of what the student said (empty string if silence/unintelligible), and "reply" = your spoken reply as the tutor.' }] },
       contents,
-      generationConfig: { temperature: 0.6, maxOutputTokens: 500, responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { heard: { type: "STRING" }, reply: { type: "STRING" } }, required: ["heard", "reply"] } },
+      generationConfig: { temperature: 0.6, maxOutputTokens: 1536, responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { heard: { type: "STRING" }, reply: { type: "STRING" } }, required: ["heard", "reply"] } },
     };
-    const g = await geminiGenerate(body);
-    if (!g || !g.r || g.r.status !== 200) throw new Error("A IA não conseguiu ouvir o áudio agora. Tente de novo ou escreva a mensagem.");
-    let j = {}; try { j = JSON.parse(textoDe(g.r)); } catch (e) { /* cai no erro abaixo */ }
+    let texto;
+    try { ({ texto } = await chama(body, "voz")); }
+    catch (e) { throw new Error("A IA não conseguiu ouvir o áudio agora. Tente de novo ou escreva a mensagem."); }
+    let j = {}; try { j = JSON.parse(texto); } catch (e) { registraErro("voz", { fase: "JSON inválido", amostra: String(texto).slice(0, 160) }); }
     const t = limpa(j.reply); if (!t.texto) throw new Error("Não deu pra entender o áudio. Fale mais perto do microfone e tente de novo.");
     return { ...t, ouvido: String(j.heard || "").slice(0, 600) };
   }
 
-  return { precos, vagasFundadorUsadas, vagasFundadorRestantes, acessoDe, patchAcessoPago, catalogo, sorteiaTeste, avaliaTeste, NIVEIS, MAX_SCORE, promptTutor, conversa, conversaVoz, limpa, PLANOS_CURSO, MENSAGENS_GRATIS, PRECOS_PADRAO, D };
+  return { ultimoErro: () => ultimoErro, precos, vagasFundadorUsadas, vagasFundadorRestantes, acessoDe, patchAcessoPago, catalogo, sorteiaTeste, avaliaTeste, NIVEIS, MAX_SCORE, promptTutor, conversa, conversaVoz, limpa, PLANOS_CURSO, MENSAGENS_GRATIS, PRECOS_PADRAO, D };
 }
 
 module.exports = { createCurso, PLANOS_CURSO, MENSAGENS_GRATIS, PRECOS_PADRAO };

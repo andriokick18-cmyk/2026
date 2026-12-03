@@ -408,7 +408,7 @@ const DATA_DIR    = process.env.DATA_DIR || (fs.existsSync("/data") ? "/data" : 
 const { initStorage, storageLoad, storagePersist, storageDelete, storageInfo } = require("./storage.js");
 initStorage(DATA_DIR);
 const USERS_FILE  = path.join(DATA_DIR, "users.json");
-const SESSIONS_FILE = path.join(DATA_DIR, "sessions.json"); // KB-078: só guarda OAuth __sender__ em andamento — login NUNCA sobrevive a deploy (de propósito)
+const SESSIONS_FILE = path.join(DATA_DIR, "sessions.json"); // guarda handshakes de OAuth E a sessão de login (ordem do dono, 03/12/2026: login sobrevive a deploy)
 
 // ══ V955: CIFRAGEM EM REPOUSO (AES-256-GCM) ═══════════════════════════════
 // Protege refresh_tokens/access_tokens do Gmail gravados em disco (users.json,
@@ -6931,6 +6931,7 @@ const ADMIN_SESS_TTL =24*60*60*1000;
 // pra lista única, pra nenhum handshake novo repetir esse mesmo bug.
 const OAUTH_HANDSHAKE_PREFIXES=["__sender__","__connectsend__","__notif__"];
 function _isOauthHandshake(id){return OAUTH_HANDSHAKE_PREFIXES.some(pfx=>id.startsWith(pfx));}
+function ADMIN_SESS_TTL_BOOT(email){try{return isAdminVip(getUser(email))?ADMIN_SESS_TTL:SESS_TTL;}catch(e){return SESS_TTL;}}
 function _loadSessionsFromDisk(){
   const box=Object.create(null);
   try{
@@ -6946,11 +6947,15 @@ function _loadSessionsFromDisk(){
         if(s.pending||now-(s.created||0)>600_000){expired++;continue;}
         box[id]=s;kept++;continue;
       }
-      // Qualquer outra coisa (login normal, __p__ pendente de login) é
-      // descartada de propósito — é exatamente isso que "logout no deploy" significa.
-      loggedOut++;
+      // 🔐 ORDEM DO DONO (03/12/2026 — "a sessão de login deve sobreviver ao deploy"; REVOGA o KB-078 de 07/07):
+      // login normal volta do disco, ainda dentro do prazo (7 dias; admin 24h). Só o login PENDENTE (__p__, etapa
+      // intermediária sem sessão completa) continua descartado — ele não é uma sessão de verdade.
+      if(s.pending||!s.user_email){loggedOut++;continue;}
+      const _idade=now-(s.ts||s.created_at||0),_ttl=ADMIN_SESS_TTL_BOOT(s.user_email);
+      if(_idade>_ttl){expired++;continue;}
+      box[id]=s;kept++;
     }
-    console.log(`[sessions] 🔒 Deploy detectado: ${loggedOut} sessão(ões) de login descartada(s) de propósito (pedido do dono — todos precisam entrar de novo). ${kept} entrada(s) temporária(s) de OAuth em andamento preservada(s), ${expired} expirada(s)/inválida(s). ⚠️ Tokens em DB_USERS (refresh_token) NÃO foram tocados — o envio automático continua rodando normalmente para todo mundo.`);
+    console.log(`[sessions] 🔐 Boot: ${kept} sessão(ões) restaurada(s) do disco (login sobrevive a deploy — ordem do dono, 03/12/2026), ${loggedOut} pendente(s) descartada(s), ${expired} expirada(s)/inválida(s). ⚠️ Tokens em DB_USERS (refresh_token) NÃO foram tocados — o envio automático continua rodando normalmente para todo mundo.`);
   }catch(e){console.warn("[sessions] restauração falhou (seguindo vazio):",e.message);}
   return box;
 }
@@ -6968,12 +6973,9 @@ function persistSessions(){
       // conexão nunca completava). Expiram sozinhos em 10min (checagem de
       // idade no callback), então é seguro persistir.
       if(_isOauthHandshake(id)){snap[id]=s;continue;}
-      // 🔒 Pedido do dono: sessões de LOGIN (e o __p__ pendente de login) NUNCA
-      // são gravadas em disco — elas só existem em memória durante o processo
-      // atual. Assim, o próximo boot (deploy ou restart) já não encontra nada
-      // pra restaurar, e todo mundo precisa entrar de novo. Isso não afeta o
-      // envio automático em nada: o token dele mora em DB_USERS, arquivo à parte.
-      continue;
+      // 🔐 ORDEM DO DONO (03/12/2026): a sessão de LOGIN sobrevive a deploy/restart (revoga o KB-078 de 07/07/2026).
+      // Grava só login COMPLETO (nunca o __p__ pendente). Arquivo cifrado quando há DATA_ENC_KEY (abaixo).
+      if(!s.pending&&s.user_email)snap[id]=s;
     }
     const payload=_encKey?{enc:encStr(JSON.stringify(snap))}:snap;
     persist(SESSIONS_FILE,payload);
@@ -11016,7 +11018,7 @@ filtrar();
           .map(([email,u])=>({email,name:u.name||"",plano:u.curso.plano||null,fundador:!!u.curso.fundador,acessoAte:u.curso.acessoAte||0,nivel:u.curso.nivelLabel||null,gratisUsadas:u.curso.gratisUsadas||0}))
           .sort((a,b)=>(b.acessoAte||0)-(a.acessoAte||0)).slice(0,200);
         const pagos=alunos.filter(a=>a.acessoAte>Date.now()).length;
-        return json(res,200,{ok:true,precos:CURSO.precos(),vagasUsadas:CURSO.vagasFundadorUsadas(),vagasRestantes:CURSO.vagasFundadorRestantes(),alunosComAcesso:pagos,alunos});
+        return json(res,200,{ok:true,ultimoErroIA:CURSO.ultimoErro(),geminiConfigurado:!!process.env.GEMINI_API_KEY,precos:CURSO.precos(),vagasUsadas:CURSO.vagasFundadorUsadas(),vagasRestantes:CURSO.vagasFundadorRestantes(),alunosComAcesso:pagos,alunos});
       }
       const d=JSON.parse(await readBody(req));
       if(pathname==="/api/admin/curso"&&req.method==="POST"){
@@ -11983,7 +11985,9 @@ filtrar();
       return json(res,404,{error:"Rota do curso não encontrada."});
     }catch(e){
       console.warn("[curso]",e.message);
-      return json(res,/IA|áudio|resposta/i.test(e.message)?502:500,{error:e.message||"Erro no curso."});
+      // admin vê o erro REAL da Google (status/mensagem/finishReason) na própria resposta — o usuário comum só a mensagem amigável
+      const _real=(()=>{try{return isAdminVip(getUser(getSess(req)?.user_email))?CURSO.ultimoErro():null;}catch(_){return null;}})();
+      return json(res,/IA|áudio|resposta/i.test(e.message)?502:500,{error:e.message||"Erro no curso.",...(_real?{detalhe:_real}:{})});
     }
   }
 

@@ -1355,6 +1355,7 @@ async function carregarCursoAdmin(){
       h+='<label style="font-size:12px">'+esc(c[1])+'<input id="cu-'+c[0]+'" type="number" step="0.01" value="'+esc(String(p[c[0]]))+'" style="width:100%"></label>';
     });
     h+='</div><button class="btn btn-primary" style="margin-top:10px" onclick="salvarCursoAdmin()">Salvar preços</button>';
+    h+='<div style="margin-top:10px;font-size:12.5px">Gemini: <b>'+(d.geminiConfigurado?'chave configurada':'SEM CHAVE (GEMINI_API_KEY)')+'</b>'+(d.ultimoErroIA?' · <span style="color:#dc2626">último erro da IA ('+esc(fmtData(d.ultimoErroIA.quando))+'): '+esc(JSON.stringify(d.ultimoErroIA).slice(0,300))+'</span>':' · sem erros recentes')+'</div>';
     h+='<div style="margin-top:10px;font-size:13px">Vagas de fundador: <b>'+esc(String(d.vagasUsadas))+'</b> usadas · <b>'+esc(String(d.vagasRestantes))+'</b> restantes · alunos com acesso ativo: <b>'+esc(String(d.alunosComAcesso))+'</b></div>';
     h+='<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><input id="cu-email" placeholder="e-mail do aluno" style="flex:1;min-width:200px"><input id="cu-dias" type="number" placeholder="dias (negativo revoga)" style="width:170px"><button class="btn" onclick="liberarCursoAdmin()">Liberar / revogar</button></div>';
     h+='<div style="margin-top:12px;max-height:260px;overflow:auto;font-size:12.5px">';

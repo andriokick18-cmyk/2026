@@ -4825,3 +4825,17 @@ Home, menu ☰); (8) a tutora nunca dá aconselhamento jurídico (cenário "rela
 navegador real (Playwright, script fora do repo, `TEST_LOGIN_TOKEN` ≥20 chars, `#app.inert` nos modais de 1º acesso): 42/42 (desktop+celular).
 Pendente: landing — limpeza maior (Instagram na 1ª dobra, frase verde em caixa-alta, contadores); resumo no fim da conversa; limite diário de
 mensagens do pago; avisos de liberação/vencimento. 4 checks "v174 H-2A" já falhavam antes (dependem de dados da planilha).
+
+## 🔐 Sessão de login SOBREVIVE ao deploy (dono, 03/12/2026 — REVOGA o KB-078 de 07/07/2026)
+
+Ordem expressa: "a sessão de login deve sobreviver ao deploy". `persistSessions()` agora grava a sessão de LOGIN completa (nunca o `__p__`
+pendente) em `sessions.json` (cifrado quando há `DATA_ENC_KEY`) e `_loadSessionsFromDisk()` a restaura no boot dentro do prazo (7 dias; admin
+24h). O SIGTERM do Render já dá flush. Logout apaga e não ressuscita (drill real no smoke: login → SIGTERM → reboot → mesmo cookie
+logado; logout → reboot → deslogado). O rascunho do editor de perfil (13t) continua como cinto e suspensório. PROIBIDO reverter sem ordem nova.
+
+## 🛠️ Tutora de IA do curso — diagnóstico (03/12/2026, 502 em produção)
+
+`mod-curso.js › chama()`: modelos "thinking" (Gemini 2.5) gastavam o teto de saída pensando e devolviam texto VAZIO (virava 502) — agora o teto é 1024
+(voz 1536), MAX_TOKENS refaz com teto 4×, 400 de "instruction/system" refaz com a instrução embutida na 1ª mensagem, e o erro REAL
+(status, mensagem da Google, finishReason) vai pro log (`[curso] ❌`), para `ultimoErro()` e para o painel Admin → Sistema → Curso de inglês
+(+ se a chave GEMINI_API_KEY está configurada). Admin recebe `detalhe` na resposta 502. Aluno vê só mensagem amigável.
