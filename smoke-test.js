@@ -2522,7 +2522,7 @@ async function drillAdminSettingsLegado() {
       // continuam provando isso por família e por regra mista), então o teto
       // sobe junto com margem, em vez de travar crescimento real do produto.
       check("🧹 v203-L21: o CSS do index.html encolheu de verdade e as regras VIVAS continuam lá (a poda foi por seletor, nunca por bloco inteiro)",
-        _estilos21.length < 162_000 && // v988 (18/11/2026): +5KB do CSS da aba "TUDO QUE AGÊNCIAS COBRAM" (destaque na sidebar/Home + sub-aba de vídeos) — crescimento real do produto. 12/11/2026: +4,4KB do anúncio "alerta contra golpes" (tela cheia + cartão EN/ES) — crescimento real do produto. v978: +1,2KB do bloco de guias da home (SEO) — crescimento real do produto, teto sobe com margem de propósito
+        _estilos21.length < 166_000 && // 03/12/2026: +2,5KB do CSS do curso de inglês (botão azul metálico, seções de transparência/curso, abas de Planos) — crescimento real do produto. v988 (18/11/2026): +5KB do CSS da aba "TUDO QUE AGÊNCIAS COBRAM" (destaque na sidebar/Home + sub-aba de vídeos) — crescimento real do produto. 12/11/2026: +4,4KB do anúncio "alerta contra golpes" (tela cheia + cartão EN/ES) — crescimento real do produto. v978: +1,2KB do bloco de guias da home (SEO) — crescimento real do produto, teto sobe com margem de propósito
         [".jcard", ".btn", ".view", ".sidebar", ".bottom-nav", ".profile-card", ".cv-slot", ".chip", ".banner"].every((c) => _estilos21.includes(c)),
         `tamanho do CSS inline: ${_estilos21.length}`);
 
@@ -2530,7 +2530,8 @@ async function drillAdminSettingsLegado() {
       const _appF = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
       const _extF = fs.readFileSync(path.join(__dirname, "h2b-extras-user.js"), "utf8");
       const _inlineF = [..._idx21.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).join("\n");
-      const _bundleF = _appF + "\n" + _extF + "\n" + _inlineF;
+      const _cursoF = fs.readFileSync(path.join(__dirname, "h2b-curso.js"), "utf8"); // 🎓 o front do curso é carregado em toda página junto do app.js
+      const _bundleF = _appF + "\n" + _extF + "\n" + _inlineF + "\n" + _cursoF;
       // Comentário é DOCUMENTAÇÃO: este repo registra função removida em
       // comentário ("v198: showTip() removida") e isso não é chamada nenhuma.
       // A ORDEM importa: tirar // ANTES de /* — existe um "(/*)" dentro de um
@@ -3320,6 +3321,76 @@ async function drillAdminSettingsLegado() {
     const fin1 = await get("/api/admin/financeiro");
     const temCaixa = (fin1.json?.pagamentos || []).some((x) => x.pedidoId === pdId);
     check("ativação lançou a entrada no livro-caixa", temCaixa);
+
+    // ═══ 🎓 CURSO DE INGLÊS (dono, 03/12/2026) — mesmo checkout/PIX/conferência dos planos ═══
+    {
+      const info0 = await req2("GET", "/api/curso/info");
+      check("🎓 curso: /api/curso/info é PÚBLICO e traz preços, vagas e os 7 módulos (sem respostas do teste)",
+        info0.status === 200 && info0.json?.precos?.fundadorBRL > 0 && info0.json?.precos?.mensalBRL > 0 && info0.json?.modulos?.length === 7 && !/correct/i.test(info0.body),
+        info0.body.slice(0, 160));
+      const semSessao = await fetch(BASE + "/api/curso/meu").then((r) => r.status).catch(() => 0);
+      check("🎓 curso: /api/curso/meu sem sessão → 401 (rota privada)", semSessao === 401, `status=${semSessao}`);
+      // comprador do curso
+      await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "aluno-curso@test.com", name: "Aluno Curso" });
+      const semCons = await req2("POST", "/api/pedido", { plano: "curso_mensal", consentimento: false, userName: "Aluno Curso" });
+      check("🎓 curso: pedido do curso SEM consentimento → 400 (mesma trava dos planos)", semCons.status === 400, semCons.body.slice(0, 120));
+      const pdC = await req2("POST", "/api/pedido", { plano: "curso_mensal", dias: 9999, valorTotal: 1, consentimento: true, userName: "Aluno Curso", userWhatsapp: "11 99999", userCity: "SP" });
+      const pdCId = pdC.json?.pedidoId;
+      check("🎓 curso: pedido curso_mensal criado", pdC.json?.ok === true && !!pdCId, pdC.body.slice(0, 140));
+      const pdCGet = await get("/api/pedido/" + pdCId);
+      check("🎓 curso: preço SEMPRE do servidor (valorTotal=1 e dias=9999 mandados pelo cliente são ignorados) e tipo=curso",
+        pdCGet.json?.pedido?.valorTotal === info0.json?.precos?.mensalBRL && pdCGet.json?.pedido?.tipo === "curso" && pdCGet.json?.pedido?.dias === info0.json?.precos?.mensalMeses * 30,
+        JSON.stringify({ v: pdCGet.json?.pedido?.valorTotal, t: pdCGet.json?.pedido?.tipo, d: pdCGet.json?.pedido?.dias }));
+      const meuAntes = await get("/api/curso/meu");
+      check("🎓 curso: antes da aprovação o acesso NÃO está ativo e sobram 10 mensagens grátis (sem ativação provisória pro curso)",
+        meuAntes.json?.acesso?.ativo === false && meuAntes.json?.gratisRestantes === 10, JSON.stringify(meuAntes.json).slice(0, 160));
+      const chatSemAcessoSemIA = await req2("POST", "/api/curso/chat", { moduleKey: "NAO-EXISTE", scenarioKey: "x", mensagens: [] });
+      check("🎓 curso: chat com módulo inexistente → 400 (nada é gasto)", chatSemAcessoSemIA.status === 400, chatSemAcessoSemIA.body.slice(0, 120));
+      await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "smoke@test.com", isAdmin: true });
+      const actC = await req2("PATCH", "/api/pedido/" + pdCId, { status: "ativo" });
+      check("🎓 curso: admin aprova → acesso liberado (resposta traz o plano do curso)", actC.json?.ok === true && actC.json?.plano === "curso_mensal", actC.body.slice(0, 160));
+      const udC = (await get("/api/admin/user-detail/" + encodeURIComponent("aluno-curso@test.com"))).json?.user;
+      check("🎓 curso: aprovação concede u.curso (acessoAte no futuro) e NÃO mexe no VIP — nada de dias de envio, plan segue free",
+        udC?.curso?.acessoAte > Date.now() && !(udC?.vip?.manualExpires > Date.now()) && !(udC?.vip?.autoExpires > Date.now()) && (udC?.plan || "free") === "free",
+        JSON.stringify({ curso: udC?.curso, plan: udC?.plan, vip: udC?.vip }).slice(0, 200));
+      const finC = await get("/api/admin/financeiro");
+      check("🎓 curso: aprovação lançou a entrada no caixa pelo valor oficial", (finC.json?.pagamentos || []).some((x) => x.pedidoId === pdCId && x.valor === info0.json?.precos?.mensalBRL), "");
+      const recC = await req2("POST", "/api/admin/reconciliar-planos", { apply: false });
+      check("🎓 curso: reconciliação de planos do boot IGNORA pedido de curso (não inventa dias de VIP)", recC.json?.ok === true && !(recC.json?.relatorio || []).some((x) => x.email === "aluno-curso@test.com"), JSON.stringify(recC.json?.relatorio || []).slice(0, 160));
+      const dupC = await req2("PATCH", "/api/pedido/" + pdCId, { status: "ativo" });
+      check("🎓 curso: dupla aprovação do mesmo pedido de curso é barrada (409)", dupC.status === 409, dupC.body.slice(0, 100));
+      const cancC = await req2("PATCH", "/api/pedido/" + pdCId, { status: "cancelado", notaAdmin: "teste curso" });
+      const udC2 = (await get("/api/admin/user-detail/" + encodeURIComponent("aluno-curso@test.com"))).json?.user;
+      check("🎓 curso: cancelar o pedido DESFAZ exatamente o acesso concedido (volta a não ter acesso ativo)", cancC.json?.ok === true && !(udC2?.curso?.acessoAte > Date.now()), JSON.stringify(udC2?.curso).slice(0, 160));
+      // teste de nível: correção no servidor com o gabarito real
+      const _mc = require("./mod-curso.js").createCurso({ getSettings: () => ({}), listUsers: () => [], geminiGenerate: async () => ({}) });
+      const _idQ = (q) => require("crypto").createHash("sha1").update(q.prompt).digest("hex").slice(0, 12);
+      const _sort = _mc.sorteiaTeste([]);
+      const gab = _sort.map((p) => { const q = _mc.D.QUIZ_BANK.find((x) => _idQ(x) === p.id); return { id: p.id, resposta: q.options[q.correct] }; });
+      const aval = _mc.avaliaTeste(gab);
+      check("🎓 curso: teste de nível — gabarito completo vira AVANÇADO e erro total vira INICIANTE (correção no servidor)",
+        _sort.length === 14 && aval.nivel.key === "avancado" && _mc.avaliaTeste(gab.map((x) => ({ id: x.id, resposta: "zzz" }))).nivel.key === "iniciante", JSON.stringify({ n: _sort.length, nivel: aval.nivel.key, pct: aval.pct }));
+      await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "aluno-curso@test.com", name: "Aluno Curso" });
+      const tGet = await get("/api/curso/teste");
+      check("🎓 curso: GET teste traz 14 perguntas sem o campo do gabarito", tGet.json?.perguntas?.length === 14 && !/correct/i.test(tGet.body), tGet.body.slice(0, 120));
+      const tPost = await req2("POST", "/api/curso/teste", { respostas: [{ id: "inexistente", resposta: "a" }] });
+      check("🎓 curso: enviar teste com respostas inválidas → 400 (nunca grava nível inventado)", tPost.status === 400, tPost.body.slice(0, 120));
+      const pgCurso = await fetch(BASE + "/curso").then(async (r) => ({ s: r.status, t: await r.text() }));
+      check("🎓 curso: página pública /curso existe, é indexável e fala do guia grátis / não somos agência", pgCurso.s === 200 && /canonical" href="https:\/\/h2bapply.com\/curso"/.test(pgCurso.t) && /não é agência/.test(pgCurso.t), `status=${pgCurso.s}`);
+      await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "smoke@test.com", isAdmin: true });
+      const admNaoAdm = await fetch(BASE + "/api/admin/curso").then((r) => r.status);
+      check("🎓 curso admin: rota /api/admin/curso sem sessão de admin → 403/401", admNaoAdm === 403 || admNaoAdm === 401, `status=${admNaoAdm}`);
+      const cfgRuim = await req2("POST", "/api/admin/curso", { fundadorBRL: -5, mensalBRL: 39.9, fundadorMeses: 120, mensalMeses: 1, fundadorVagas: 100 });
+      check("🎓 curso admin: preço inválido → 400 (nada é salvo)", cfgRuim.status === 400, cfgRuim.body.slice(0, 100));
+      const cfgOk = await req2("POST", "/api/admin/curso", { fundadorBRL: 99, mensalBRL: 40, fundadorMeses: 120, mensalMeses: 1, fundadorVagas: 100 });
+      const info1 = await req2("GET", "/api/curso/info");
+      check("🎓 curso admin: preços novos valem na hora na rota pública", cfgOk.json?.ok === true && info1.json?.precos?.fundadorBRL === 99 && info1.json?.precos?.mensalBRL === 40, info1.body.slice(0, 120));
+      const lib = await req2("POST", "/api/admin/curso/liberar", { email: "aluno-curso@test.com", dias: 15 });
+      const lib2 = await get("/api/admin/curso");
+      check("🎓 curso admin: liberar 15 dias dá acesso e o aluno aparece na lista",
+        lib.json?.ok === true && (lib2.json?.alunos || []).some((a) => a.email === "aluno-curso@test.com" && a.acessoAte > Date.now()), lib.body.slice(0, 100));
+      await req2("POST", "/api/admin/curso", { fundadorBRL: 97.9, mensalBRL: 39.9, fundadorMeses: 120, mensalMeses: 1, fundadorVagas: 100 });
+    }
 
     // 🚨 v307 (achado de auditoria contínua — BUG CRÍTICO de dinheiro): o
     // plano legado "pro" (auto-only, PLAN_LIMITS_NEW.pro={manual:0,auto:100})
@@ -7339,7 +7410,7 @@ async function drillAdminSettingsLegado() {
       _rsRota.length > 200 && /criarBackupCompleto\(\)/.test(_rsRota) && /congelarGravacoes\(/.test(_rsRota) && /storagePersist\(path\.join\(DATA_DIR,f\),data\)/.test(_rsRota) && /process\.exit\(0\)/.test(_rsRota) && _rsRota.indexOf("criarBackupCompleto()") < _rsRota.indexOf("congelarGravacoes(") && _rsRota.indexOf("congelarGravacoes(") < _rsRota.indexOf("storagePersist(path.join(DATA_DIR,f),data)") &&
       _adm974.includes('data-view="sistema"') && ["view-sistema", "sis-grid", "sis-backups", "sis-crashes", "sis-resumo", "modal-restaurar", "rs-confirma", "rs-plano"].every((id) => _adm974.includes('id="' + id + '"')) &&
       ["carregarSistema", "criarBackup", "verPlanoRestauro", "abrirRestaurar", "restaurarBackupConfirmar", "rodarResumoOntem"].every((f) => new RegExp("async function " + f + "\\(").test(_adm974)) &&
-      _adm974.includes('"/api/admin/backup/restaurar"') && _adm974.includes("dryRun:true") && _adm974.includes("confirmar:dig") && /if\(nome==="sistema"\)carregarSistema\(\);/.test(_adm974),
+      _adm974.includes('"/api/admin/backup/restaurar"') && _adm974.includes("dryRun:true") && _adm974.includes("confirmar:dig") && /if\(nome==="sistema"\)\{carregarSistema\(\);carregarCursoAdmin\(\);\}/.test(_adm974),
       "faltou peça da F5 (backups) — " + JSON.stringify({ cr: Array.isArray(_crash974?.crashes), pge: _pge974.length, rota: _rsRota.length }));
     // 📈 v975 (F6 da lista de 100 — itens 9 e 10): renovações previstas (valor
     // pela tabela do plano no período que a pessoa já tem), MRR e churn.
@@ -7989,7 +8060,7 @@ async function drillAdminSettingsLegado() {
       check("🇺🇸 v989: o guia dos vistos mora DENTRO da aba tutorial (BLOCO 0, #v-aprenda embutido como <div> dentro de #tv-pane-aulas, carregado sob demanda por loadAprenda), SEM view própria, SEM item na sidebar e SEM item no menu Mais; sv('aprenda')/?tab=aprenda/histórico antigo redirecionam pra aba nova",
         /<div id="tv-pane-aulas">[\s\S]*<div id="v-aprenda" class="apr-embed">[\s\S]*<div id="aprenda-conteudo">[\s\S]*<div id="tut-conteudo">/.test(_idx173) &&
         !_idx173.includes('class="view gone" id="v-aprenda"') && !_idx173.includes('id="si-aprenda"') && !/sv\('aprenda'\)/.test(_idx173) &&
-        _appJs173.includes('VIEWS=["home","jobs","logs","profile","auto","plans","tutorial","settings","hist"]') &&
+        _appJs173.includes('VIEWS=["home","jobs","logs","profile","auto","plans","tutorial","curso","settings","hist"]') &&
         _appJs173.includes("function loadAprenda") && _appJs173.includes("function aprendaIr") &&
         _appJs173.includes('if(v==="aprenda"){v="tutorial";window._tutIrApr=true;}') && _appJs173.includes('if(v==="aprenda")v="tutorial";') &&
         _appJs173.includes("loadTutorial();loadAprenda();"));

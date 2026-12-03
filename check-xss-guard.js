@@ -71,6 +71,7 @@ const ALVOS = [
   ["admin.html", scriptsDe(fs.readFileSync("admin.html", "utf8"))],
   ["index.html", scriptsDe(fs.readFileSync("index.html", "utf8"))],
   ["h2b-extras-user.js", fs.readFileSync("h2b-extras-user.js", "utf8")],
+  ["h2b-curso.js", fs.readFileSync("h2b-curso.js", "utf8")],
 ];
 
 // ── Funções que GERAM HTML seguro ou devolvem valor sem HTML ─────────────

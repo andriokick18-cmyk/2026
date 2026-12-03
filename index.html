@@ -981,6 +981,24 @@ textarea.input{resize:vertical;min-height:100px;line-height:1.6}
 .sb-item.sb-edu.active i{color:#fff!important}
 .mm-item.mm-edu{background:linear-gradient(135deg,#c2410c 0%,#dc2626 52%,#6d28d9 100%)!important;color:#fff!important;font-weight:900;padding:14px 12px;border-radius:14px;margin-bottom:6px;line-height:1.2;box-shadow:0 4px 14px rgba(239,68,68,.28)}
 .mm-item.mm-edu i{color:#fff!important;font-size:24px}
+/* 🎓 Curso de inglês — AZUL METÁLICO (dono, 03/12/2026): destaque logo abaixo do botão do guia grátis */
+.sb-item.sb-curso,.mm-item.mm-curso,.home-curso{background:linear-gradient(135deg,#0b1f4d 0%,#1d4ed8 38%,#60a5fa 52%,#1d4ed8 66%,#0b1f4d 100%)!important;color:#fff!important;border:1px solid rgba(147,197,253,.65)!important;box-shadow:0 6px 18px rgba(29,78,216,.40),inset 0 1px 0 rgba(255,255,255,.45)!important}
+.sb-item.sb-curso{padding:12px 12px;margin-bottom:8px;border-radius:15px;gap:10px;line-height:1.15}
+.sb-item.sb-curso:hover,.mm-item.mm-curso:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.sb-item.sb-curso i,.mm-item.mm-curso i{font-size:24px;color:#fff!important}
+.sb-item.sb-curso .sb-edu-t{display:flex;flex-direction:column;text-align:left;min-width:0}
+.sb-item.sb-curso .sb-edu-t b{font-size:12.5px;font-weight:900;letter-spacing:.02em}
+.sb-item.sb-curso .sb-edu-t em{font-style:normal;font-size:11.5px;font-weight:800;color:#bfdbfe}
+.sb-item.sb-curso.active{outline:3px solid rgba(191,219,254,.85);outline-offset:1px}
+.mm-item.mm-curso{font-weight:900;padding:14px 12px;border-radius:14px;margin-bottom:6px;line-height:1.2}
+.home-curso{width:100%;display:flex;align-items:center;gap:12px;text-align:left;font-family:inherit;cursor:pointer;padding:15px 14px;border-radius:18px}
+.home-curso .home-edu-cta{color:#1d4ed8}
+.plan-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--sf2);border:1.5px solid var(--border2);border-radius:14px;padding:5px;margin-bottom:14px}
+.plan-tab{min-height:48px;border:none;border-radius:10px;background:transparent;color:var(--t2);font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;padding:6px 8px;line-height:1.2}
+.plan-tab.on{background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;box-shadow:0 3px 10px rgba(79,70,229,.3)}
+.plan-tab.curso.on{background:linear-gradient(135deg,#0b1f4d,#1d4ed8 50%,#60a5fa)}
+.plan-tab:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+
 .home-edu{width:100%;display:flex;align-items:center;gap:12px;text-align:left;font-family:inherit;border:none;cursor:pointer;color:#fff;padding:15px 14px;border-radius:18px;background:linear-gradient(135deg,#c2410c 0%,#dc2626 52%,#6d28d9 100%);box-shadow:0 8px 22px rgba(239,68,68,.30)}
 .home-edu-ic{flex-shrink:0;width:48px;height:48px;border-radius:14px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:28px}
 .home-edu-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
@@ -1254,6 +1272,22 @@ textarea.input,input.input,select.input{background:#f5f7ff;color:#1e1b4b}
   text-decoration:none;margin-top:12px;
 }
 .ln-guia-btn:hover{background:rgba(255,255,255,.12);color:#fff;transform:translateY(-1px)}
+.ln-curso-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;max-width:420px;margin-top:10px;border-radius:16px;padding:14px 24px;font-size:14.5px;font-weight:800;text-decoration:none;color:#fff;border:1px solid rgba(147,197,253,.7);background:linear-gradient(135deg,#0b1f4d 0%,#1d4ed8 38%,#60a5fa 52%,#1d4ed8 66%,#0b1f4d 100%);box-shadow:0 8px 22px rgba(29,78,216,.45),inset 0 1px 0 rgba(255,255,255,.5);transition:transform .18s,filter .18s}
+.ln-curso-btn:hover{transform:translateY(-1px);filter:brightness(1.12);color:#fff}
+.ln-curso-btn-lg{display:inline-flex;max-width:none;width:auto;margin-top:18px}
+.ln-sec-sub{color:rgba(255,255,255,.7);font-size:15px;line-height:1.7;max-width:720px;margin:0 0 22px}
+.ln-clear-grid,.ln-curso-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.ln-clear-card{border-radius:16px;padding:18px;background:rgba(255,255,255,.04);border:1.5px solid rgba(255,255,255,.12)}
+.ln-clear-card.is-yes{border-color:rgba(16,185,129,.5);background:rgba(16,185,129,.07)}
+.ln-clear-card.is-no{border-color:rgba(239,68,68,.45);background:rgba(239,68,68,.06)}
+.ln-clear-card.is-opt{border-color:rgba(96,165,250,.45);background:rgba(59,130,246,.07)}
+.ln-clear-ico{font-size:26px;margin-bottom:4px}.ln-clear-t{font-weight:800;color:#fff;margin-bottom:8px}
+.ln-clear-card ul{margin:0;padding-left:18px;color:rgba(255,255,255,.78);font-size:13.5px;line-height:1.65}
+.ln-curso{background:linear-gradient(135deg,#071533,#0b1f4d 60%,#10306e)}
+.ln-curso-item{background:rgba(255,255,255,.06);border:1px solid rgba(147,197,253,.3);border-radius:14px;padding:16px;color:rgba(255,255,255,.78);font-size:13.5px;line-height:1.6}
+.ln-curso-item span{display:block;font-size:26px}.ln-curso-item b{display:block;color:#fff;margin:2px 0 4px}
+.ln-curso-precos{margin-top:14px;color:#bfdbfe;font-size:14px;font-weight:700}
+
 .ln-guia-btn i{font-size:16px}
 
 .ln-trust-row{
@@ -2007,6 +2041,7 @@ html.no-ti .ti-x::before{content:"✕"}html.no-ti .ti-arrow-up-right::before{con
         <a href="/guia" class="ln-guia-btn" target="_blank" rel="noopener noreferrer">
           <i class="ti ti-book-2"></i> Ler o Guia Completo <span style="white-space:nowrap">H-2B &amp; H-2A</span>
         </a>
+        <a href="/curso" class="ln-curso-btn"><i class="ti ti-language"></i> 🎓 Curso de Inglês completo <span style="white-space:nowrap">com tutora de IA</span></a>
         <div id="login-err" style="margin-top:8px;font-size:12px;color:var(--red)"></div>
         <div class="ln-trust-row">
           <span><i class="ti ti-lock"></i> 100% seguro</span>
@@ -2121,6 +2156,61 @@ html.no-ti .ti-x::before{content:"✕"}html.no-ti .ti-arrow-up-right::before{con
        "é o que deve chamar mais atenção primeiro", antes de qualquer seção
        secundária. O preview no próprio hero (ln-preview-card) já aponta
        pra cá com #veja-por-dentro. ══ -->
+  <!-- 🎓 Transparência + curso de inglês (dono, 03/12/2026): só fatos verificáveis, nenhum depoimento ou número inventado. -->
+  <section class="ln-section ln-clear" id="transparencia">
+    <div class="ln-section-inner">
+      <div class="ln-sec-label">Transparência</div>
+      <h2 class="ln-sec-title">Não somos agência. E o guia completo é grátis.</h2>
+      <p class="ln-sec-sub">Agências cobram caro para explicar o que está nos sites oficiais do governo dos EUA. Aqui você aprende de graça e só paga se quiser um serviço opcional.</p>
+      <div class="ln-clear-grid">
+        <div class="ln-clear-card is-yes">
+          <div class="ln-clear-ico">✅</div>
+          <div class="ln-clear-t">O que você recebe de graça</div>
+          <ul>
+            <li>Guia completo passo a passo dos vistos H-2B e H-2A, liberado ao criar a conta</li>
+            <li>Tutoriais com prints reais e vídeos do Diego</li>
+            <li>Lista randomizada com empresas que contratam de fora</li>
+            <li>Envio manual pelo seu próprio Gmail</li>
+          </ul>
+        </div>
+        <div class="ln-clear-card is-no">
+          <div class="ln-clear-ico">🚫</div>
+          <div class="ln-clear-t">O que nunca fazemos</div>
+          <ul>
+            <li>Não vendemos vaga nem prometemos visto ou emprego</li>
+            <li>Não escrevemos sua candidatura: o currículo e os textos são seus</li>
+            <li>Não lemos a caixa de entrada do seu Gmail — só enviamos</li>
+            <li>Não cobramos por informação pública</li>
+          </ul>
+        </div>
+        <div class="ln-clear-card is-opt">
+          <div class="ln-clear-ico">⚙️</div>
+          <div class="ln-clear-t">Opcional, pago por PIX</div>
+          <ul>
+            <li>Envio automático das suas candidaturas</li>
+            <li>Curso de inglês com tutora de IA</li>
+            <li>Sem renovação automática, sem cartão</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="ln-section ln-curso" id="curso-ingles">
+    <div class="ln-section-inner">
+      <div class="ln-sec-label">Curso de inglês</div>
+      <h2 class="ln-sec-title">Inglês Para a Vida: perca o medo de falar antes de chegar nos EUA</h2>
+      <p class="ln-sec-sub">Converse com a tutora de IA por texto ou pela sua voz em situações reais: aeroporto, entrevista no consulado, trabalho e dia a dia. Comece pelo teste de nível grátis.</p>
+      <div class="ln-curso-grid">
+        <div class="ln-curso-item"><span>📝</span><b>Teste de nível</b>14 perguntas, correção no servidor e a tutora fala no seu ritmo.</div>
+        <div class="ln-curso-item"><span>🎙️</span><b>Fale de verdade</b>Grave sua voz, a tutora ouve, responde e corrige com leveza.</div>
+        <div class="ln-curso-item"><span>🧭</span><b>7 módulos</b>Do zero ao avançado, entrevista de visto e vida nos EUA.</div>
+      </div>
+      <div class="ln-curso-precos" id="ln-curso-precos" aria-live="polite"></div>
+      <a href="/curso" class="ln-curso-btn ln-curso-btn-lg"><i class="ti ti-language"></i> Conhecer o curso completo</a>
+    </div>
+  </section>
+
   <section class="ln-section ln-real" id="veja-por-dentro">
     <div class="ln-section-inner">
       <div class="ln-sec-label">19 prints reais, do site rodando agora</div>
@@ -2687,6 +2777,7 @@ html.no-ti .ti-x::before{content:"✕"}html.no-ti .ti-arrow-up-right::before{con
       <div class="sb-sec" style="margin-top:6px">
         <button class="sb-item active" id="si-home" onclick="sv('home')"><i class="ti ti-home-2"></i><span data-i18n="inicio">Início</span></button>
         <button class="sb-item sb-edu" id="si-tutorial" onclick="sv('tutorial')"><i class="ti ti-school"></i><span class="sb-edu-t"><b data-i18n="tv_sb1">🎓 TUDO QUE AGÊNCIAS COBRAM</b><em data-i18n="tv_sb2">AQUI É GRÁTIS</em></span></button>
+        <button class="sb-item sb-curso" id="si-curso" onclick="sv('curso')"><i class="ti ti-language"></i><span class="sb-edu-t"><b data-i18n="cu_sb1">🎓 CURSO DE INGLÊS</b><em data-i18n="cu_sb2">Fale com a tutora de IA</em></span></button>
         <button class="sb-item" id="si-profile" onclick="sv('profile')"><i class="ti ti-user"></i>Meu Perfil</button>
         <button class="sb-item" id="si-cvs" onclick="sv('profile');setTimeout(()=>{if(typeof switchProfileTab==='function')switchProfileTab('profiles')},120)"><i class="ti ti-file-cv"></i>Currículos</button>
         <button class="sb-item" id="sb-auto-btn" onclick="openAutoModal()"><i class="ti ti-robot"></i>Envio Automático</button>
@@ -2855,6 +2946,13 @@ html.no-ti .ti-x::before{content:"✕"}html.no-ti .ti-arrow-up-right::before{con
               <span class="home-edu-ic" aria-hidden="true"><i class="ti ti-school"></i></span>
               <span class="home-edu-txt"><b data-i18n="tv_home_t">🎓 TUDO QUE AGÊNCIAS COBRAM — AQUI É GRÁTIS</b><span data-i18n="tv_home_s">Aulas passo a passo e todos os vídeos do Diego, sem pagar nada.</span></span>
               <span class="home-edu-cta" data-i18n="tv_home_cta">Ver agora</span>
+            </button>
+          </div>
+          <div id="home-curso" style="padding:10px 14px 0">
+            <button type="button" class="home-edu home-curso" onclick="sv('curso')">
+              <span class="home-edu-ic" aria-hidden="true"><i class="ti ti-language"></i></span>
+              <span class="home-edu-txt"><b data-i18n="cu_home_t">🎓 Curso de Inglês para H-2B e H-2A</b><span data-i18n="cu_home_s">Converse com a tutora de IA por texto e voz. Teste de nível grátis.</span></span>
+              <span class="home-edu-cta" data-i18n="cu_home_cta">Conhecer</span>
             </button>
           </div>
 
@@ -3769,6 +3867,13 @@ html.no-ti .ti-x::before{content:"✕"}html.no-ti .ti-arrow-up-right::before{con
           <div style="font-size:12.5px;color:var(--t2);line-height:1.6" data-i18n="plan_blocked_msg">Estamos com uma manutenção rápida no sistema de pagamento — volte em instantes. Se você já é assinante, seu plano continua funcionando normalmente.</div>
         </div>
 
+        <!-- 🎓 Abas: programa (envio de vagas) × curso de inglês — mesmo checkout/PIX/conferência -->
+        <div class="plan-tabs" id="plan-tabs" role="tablist">
+          <button class="plan-tab on" id="plan-tab-prog" role="tab" aria-selected="true" onclick="planTabSet('prog')" data-i18n="cu_tab_prog">✋ Envio de vagas</button>
+          <button class="plan-tab curso" id="plan-tab-curso" role="tab" aria-selected="false" onclick="planTabSet('curso')" data-i18n="cu_tab_curso">🎓 Curso de inglês</button>
+        </div>
+        <div id="plan-curso-pane" style="display:none"></div>
+
         <!-- ETAPAS -->
         <div id="plan-step-1">
           <!-- PASSO 1: Escolher plano e período -->
@@ -4026,6 +4131,8 @@ html.no-ti .ti-x::before{content:"✕"}html.no-ti .ti-arrow-up-right::before{con
       </div></div>
 
 
+      <!-- 🎓 CURSO DE INGLÊS (dono, 03/12/2026): conteúdo 100% montado por h2b-curso.js (pt-only, igual /como-usar) -->
+      <div class="view gone" id="v-curso"><div class="view-scroll" style="padding:0 0 80px"><div id="curso-root"></div></div></div>
       <div class="view gone" id="v-tutorial"><div class="view-scroll" style="padding:0 0 80px">
         <style>
         .tut-bloco{padding:14px 16px 2px}
@@ -4361,6 +4468,7 @@ html.no-ti .ti-x::before{content:"✕"}html.no-ti .ti-arrow-up-right::before{con
         <button class="mm-item" onclick="g('#more-menu-overlay').classList.add('gone');sv('plans')"><i class="ti ti-diamond"></i><span data-i18n="plans">💎 Planos</span></button>
         <button class="mm-item" onclick="g('#more-menu-overlay').classList.add('gone');openAutoModal()"><i class="ti ti-robot"></i><span data-i18n="bn_auto">Envio Automático</span></button>
         <button class="mm-item mm-edu" onclick="g('#more-menu-overlay').classList.add('gone');sv('tutorial')"><i class="ti ti-school"></i><span data-i18n="bn_tutorial">🎓 TUDO QUE AGÊNCIAS COBRAM — AQUI É GRÁTIS</span></button>
+        <button class="mm-item mm-curso" onclick="g('#more-menu-overlay').classList.add('gone');sv('curso')"><i class="ti ti-language"></i><span data-i18n="cu_mm">🎓 CURSO DE INGLÊS — Fale com a tutora de IA</span></button>
         <button class="mm-item" onclick="g('#more-menu-overlay').classList.add('gone');sv('settings')"><i class="ti ti-settings"></i><span data-i18n="bn_settings">Configurações</span></button>
         <button class="mm-item" id="mm-admin-link" style="display:none" onclick="g('#more-menu-overlay').classList.add('gone');location.href='/admin'"><i class="ti ti-shield"></i><span data-i18n="admin">Painel Admin</span></button>
         <div style="border-top:1px solid var(--border);margin:6px 4px"></div>
@@ -5745,5 +5853,6 @@ html, body, #app, .bottom-nav, .sidebar{
   </div>
 </div>
 <script src="/app.js?v=2026-1" defer></script>
+<script src="/h2b-curso.js?v=2026-1" defer></script>
 <script src="h2b-extras-user.js?v=2026-1" defer></script>
 </html>

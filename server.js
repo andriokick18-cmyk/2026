@@ -2505,6 +2505,7 @@ function reconciliarPlanosComPedidos(apply){
     // aprovada virava +30 dias manuais AQUI, em TODO boot, inclusive
     // re-desfazendo correções manuais do admin. Doação = só diamantes.
     if(ped.tipo==="doacao"||String(ped.plano||"").toLowerCase()==="doacao")continue;
+    if(ped.tipo==="curso")continue; // 🎓 curso não gera dias de VIP — o acesso mora em u.curso
     const e=String(ped.userEmail).toLowerCase();
     (byUser[e]=byUser[e]||[]).push(ped);
   }
@@ -7671,6 +7672,13 @@ const PLANILHAS = _createPlanilhas({
 // + vídeos novos do canal (feed RSS) mesclados em segundo plano. Detalhes em mod-videos-diego.js.
 const VIDEOS_DIEGO = require("./mod-videos-diego.js").createVideosDiego({ fs, path, DATA_DIR, baseFile: path.join(__dirname, "videos-diego.json") });
 const { createNotif: _createNotif } = require("./mod-notif.js");
+// 🎓 Curso de Inglês dentro do H2BApply (dono, 03/12/2026) — só LÓGICA (mod-curso.js); as rotas ficam logo antes do /api/pedido.
+// Mesmo Gemini do site, mesmo login, acesso em `usuario.curso`, pagamento pelo fluxo normal de pedidos (tipo:"curso").
+const CURSO=require("./mod-curso.js").createCurso({
+  getSettings:()=>DB_ADMIN_SETTINGS.curso,
+  listUsers:()=>Object.values(DB_USERS),
+  geminiGenerate:(body)=>_geminiGenerateContent(body)
+});
 const NOTIF = _createNotif({
   fs, path, DATA_DIR, httpsReq, buildMime: (o) => buildMime(o), encStr, decStr,
   getClientId: () => CLIENT_ID, getClientSecret: () => CLIENT_SECRET,
@@ -8002,6 +8010,8 @@ const server=http.createServer(async(req,res)=>{
     if(!mImg){res.writeHead(404);return res.end();}
     try{const img=readImgCached(path.join(__dirname,"img",nomeImg));res.writeHead(200,{"Content-Type":mImg[1]==="png"?"image/png":"image/jpeg","Cache-Control":"public, max-age=604800"});return res.end(img);}catch{res.writeHead(404);return res.end();}
   }
+  // 🎓 página pública do curso de inglês (dono, 03/12/2026): porta de entrada da aba Curso; os preços/vagas vêm de /api/curso/info
+  if(pathname==="/curso"||pathname==="/curso.html")return serveHtml("curso.html");
   if(pathname==="/h2bapply-funciona"||pathname==="/h2bapply-funciona.html")return serveHtml("h2bapply-funciona.html"); // SEO: página "H2BApply funciona?" (como funciona, confiança, preços, FAQ)
   if(pathname==="/h2b-e-golpe"||pathname==="/h2b-e-golpe.html")return serveHtml("h2b-e-golpe.html"); // SEO/confiança: página "H2B é golpe?" — golpes comuns, regra federal anti-taxa-de-recrutamento, como verificar vaga real
   if(pathname==="/quanto-ganha-h2b"||pathname==="/quanto-ganha-h2b.html")return _servirQuantoGanha(req,res); // SEO: página "quanto ganha quem trabalha H2B/H2A" — médias reais calculadas ao vivo via /api/public-wage-stats
@@ -8117,6 +8127,7 @@ const server=http.createServer(async(req,res)=>{
         {loc:"https://h2bapply.com/guia",priority:"0.9",changefreq:"weekly"},
         {loc:"https://h2bapply.com/vagas-h2b",priority:"0.9",changefreq:"weekly"},
         {loc:"https://h2bapply.com/h2bapply-funciona",priority:"0.8",changefreq:"weekly"},
+        {loc:"https://h2bapply.com/curso",priority:"0.8",changefreq:"weekly"},
         ...APRENDA_PAGINAS.map(x=>({loc:`https://h2bapply.com/aprenda${x.slug?"/"+x.slug:""}`,priority:x.slug?"0.7":"0.8",changefreq:"monthly"})),
         {loc:"https://h2bapply.com/h2b-e-golpe",priority:"0.8",changefreq:"weekly"},
         {loc:"https://h2bapply.com/quanto-ganha-h2b",priority:"0.8",changefreq:"weekly"},
@@ -9385,7 +9396,7 @@ ul li{margin-bottom:6px}
   // 🔧 FIX CRÍTICO (03/07): extras nunca eram servidos (404) — blindagem não carregava
   if(pathname==="/i18n.js")return sendAsset(req,res,"i18n.js","application/javascript; charset=utf-8","no-cache, must-revalidate");
   if(pathname==="/i18n/en.json"||pathname==="/i18n/es.json")return sendAsset(req,res,pathname.slice(1),"application/json; charset=utf-8","no-cache, must-revalidate");
-  if(pathname==="/h2b-extras-user.js"||pathname==="/app.js"){
+  if(pathname==="/h2b-extras-user.js"||pathname==="/app.js"||pathname==="/h2b-curso.js"){
     // v116: /app.js = todo o JS do corpo do index.html, extraído pra fora
     // (1,3MB inline eram re-parseados a cada abertura = ~14s de travada em
     // celular mediano). Mesmo motor de asset: brotli/gzip + ETag/304.
@@ -10995,6 +11006,43 @@ filtrar();
       return json(res,200,{ok:true,...r});
     }catch(e){return json(res,500,{error:e.message});}
   }
+  // ── 🎓 Curso de inglês — painel admin (preços, vagas, alunos, liberar/revogar acesso) ──
+  if(pathname.startsWith("/api/admin/curso")&&(req.method==="GET"||req.method==="POST")){
+    const s=getSess(req);const adm=s?.user_email?getUser(s.user_email):null;
+    if(!(adm?.isAdmin||isAdminEmail(_sessAdminEmail(s))))return json(res,403,{error:"Só admin."});
+    try{
+      if(pathname==="/api/admin/curso"&&req.method==="GET"){
+        const alunos=Object.entries(DB_USERS).filter(([,u])=>u&&u.curso&&(u.curso.acessoAte||u.curso.nivel||u.curso.gratisUsadas))
+          .map(([email,u])=>({email,name:u.name||"",plano:u.curso.plano||null,fundador:!!u.curso.fundador,acessoAte:u.curso.acessoAte||0,nivel:u.curso.nivelLabel||null,gratisUsadas:u.curso.gratisUsadas||0}))
+          .sort((a,b)=>(b.acessoAte||0)-(a.acessoAte||0)).slice(0,200);
+        const pagos=alunos.filter(a=>a.acessoAte>Date.now()).length;
+        return json(res,200,{ok:true,precos:CURSO.precos(),vagasUsadas:CURSO.vagasFundadorUsadas(),vagasRestantes:CURSO.vagasFundadorRestantes(),alunosComAcesso:pagos,alunos});
+      }
+      const d=JSON.parse(await readBody(req));
+      if(pathname==="/api/admin/curso"&&req.method==="POST"){
+        const n=(v,min,max)=>{const x=Number(v);return Number.isFinite(x)&&x>=min&&x<=max?x:null;};
+        const novo={fundadorBRL:n(d.fundadorBRL,1,5000),mensalBRL:n(d.mensalBRL,1,5000),fundadorMeses:n(d.fundadorMeses,1,600),mensalMeses:n(d.mensalMeses,1,36),fundadorVagas:n(d.fundadorVagas,0,100000)};
+        if(Object.values(novo).some(v=>v===null))return json(res,400,{error:"Valores inválidos: preços 1–5000, meses 1–600 (fundador) / 1–36 (mensal), vagas 0–100000."});
+        DB_ADMIN_SETTINGS.curso={...novo};persist(ADMIN_SETTINGS_FILE,DB_ADMIN_SETTINGS);
+        logAdminAction(s.user_email,"curso_config","curso",null,novo,"Preços/vagas do curso de inglês alterados");
+        return json(res,200,{ok:true,precos:CURSO.precos()});
+      }
+      if(pathname==="/api/admin/curso/liberar"&&req.method==="POST"){
+        const email=String(d.email||"").trim().toLowerCase(),u=getUser(email);
+        if(!u)return json(res,404,{error:"Usuário não encontrado."});
+        const dias=Math.round(Number(d.dias));
+        if(!Number.isFinite(dias)||dias<-3650||dias>3650||dias===0)return json(res,400,{error:"Informe dias entre -3650 e 3650 (negativo revoga)."});
+        const c={...(u.curso||{})},agora=Date.now();
+        c.acessoAte=Math.max(agora,Number(c.acessoAte)||0)+dias*86400_000;
+        if(dias<0)c.acessoAte=Math.max(0,(Number(u.curso?.acessoAte)||0)+dias*86400_000);
+        if(!c.plano)c.plano="mensal";c.ativadoEm=c.ativadoEm||agora;
+        setUser(email,{curso:c});persist(USERS_FILE,DB_USERS);
+        logAdminAction(s.user_email,"curso_liberar",email,null,{dias},`Acesso ao curso ${dias>0?"+":""}${dias}d (manual, cortesia — não gera receita)`);
+        return json(res,200,{ok:true,acessoAte:c.acessoAte});
+      }
+      return json(res,404,{error:"Rota não encontrada."});
+    }catch(e){return json(res,500,{error:e.message});}
+  }
   // ── 🩻 v163 (CEO mode, 29/08/2026 — OOM 2GB no Render, "é o mais
   // importante agora"): RAIO-X DE MEMÓRIA. Antes de operar, MEDIR: o que
   // realmente ocupa a RAM deste processo. Tudo calculado SEM copiar dado
@@ -11874,6 +11922,71 @@ filtrar();
 
   // ── PEDIDOS DE PLANO ───────────────────────────────────────
   // POST /api/pedido — usuário cria pedido de plano
+  // ══════════════════════════════════════════════════════════
+  // 🎓 CURSO DE INGLÊS (dono, 03/12/2026) — /api/curso/*
+  // Público: /info (preços/vagas/módulos). Logado: tudo o mais. Acesso pago em u.curso (liberado pela aprovação do pedido
+  // tipo:"curso"); sem acesso, a pessoa tem MENSAGENS_GRATIS mensagens de teste. Correção do teste de nível SEMPRE no servidor.
+  // ══════════════════════════════════════════════════════════
+  if(pathname.startsWith("/api/curso/")){
+    const _cp=pathname.slice("/api/curso/".length);
+    try{
+      if(_cp==="info"&&req.method==="GET"){
+        return json(res,200,{precos:CURSO.precos(),vagasRestantes:CURSO.vagasFundadorRestantes(),modulos:CURSO.catalogo(),gratis:CURSO.MENSAGENS_GRATIS,niveis:CURSO.NIVEIS.map(n=>({key:n.key,label:n.label,emoji:n.emoji}))});
+      }
+      const s=getSess(req);if(!s?.user_email)return json(res,401,{error:"Entre na sua conta para usar o curso."});
+      const u=getUser(s.user_email);if(!u)return json(res,401,{error:"Conta não encontrada."});
+      if(rateLimit(s.user_email+"_curso",45,60_000))return json(res,429,{error:"Muitas mensagens em pouco tempo. Respire e tente de novo em um minuto."});
+      const _admin=isAdminVip(u);
+      const _status=()=>{const a=CURSO.acessoDe(u);return {acesso:{...a,ativo:a.ativo||_admin},admin:_admin,gratisRestantes:Math.max(0,CURSO.MENSAGENS_GRATIS-a.gratisUsadas)};};
+      if(_cp==="meu"&&req.method==="GET")return json(res,200,_status());
+      if(_cp==="teste"&&req.method==="GET"){
+        return json(res,200,{perguntas:CURSO.sorteiaTeste(u.curso&&u.curso.vistos)});
+      }
+      if(_cp==="teste"&&req.method==="POST"){
+        const d=JSON.parse(await readBody(req));
+        const r=CURSO.avaliaTeste(d.respostas);
+        if(r.respondidas<5)return json(res,400,{error:"Responda pelo menos 5 perguntas para descobrir seu nível."});
+        const vistos=[...new Set([...((u.curso&&u.curso.vistos)||[]),...(Array.isArray(d.respostas)?d.respostas.map(x=>String(x&&x.id||"")).filter(Boolean):[])])].slice(-60);
+        setUser(s.user_email,{curso:{...(u.curso||{}),nivel:r.nivel.key,nivelLabel:r.nivel.label,testeEm:Date.now(),vistos}});
+        return json(res,200,{score:r.score,max:r.max,pct:r.pct,certas:r.certas,respondidas:r.respondidas,nivel:{key:r.nivel.key,label:r.nivel.label,emoji:r.nivel.emoji,descricao:r.nivel.descricao,comecar:r.nivel.comecar}});
+      }
+      if(_cp==="progresso"&&req.method==="POST"){
+        const d=JSON.parse(await readBody(req));
+        const aula=Math.max(1,Math.min(200,parseInt(d.aula,10)||1));
+        setUser(s.user_email,{curso:{...(u.curso||{}),aula}});
+        return json(res,200,{ok:true,aula});
+      }
+      if((_cp==="chat"||_cp==="voz")&&req.method==="POST"){
+        const d=JSON.parse(await readBody(req));
+        const a=CURSO.acessoDe(u);
+        const _pago=a.ativo||_admin;
+        if(!_pago&&a.gratisUsadas>=CURSO.MENSAGENS_GRATIS)return json(res,402,{paywall:true,error:"Suas mensagens grátis acabaram. Libere o curso completo para continuar."});
+        const mod=CURSO.D.getModule(String(d.moduleKey||"")),sc=mod&&mod.scenarios.find(x=>x.key===String(d.scenarioKey||""));
+        if(!mod||!sc)return json(res,400,{error:"Módulo ou situação inválida."});
+        const base={moduleKey:mod.key,scenarioKey:sc.key,mensagens:d.mensagens,aula:Math.max(1,Math.min(200,parseInt(d.aula,10)||a.aula||1))};
+        let r;
+        if(_cp==="voz"){
+          const b64=String(d.audio||"");
+          if(!b64||b64.length>4_000_000||!/^[A-Za-z0-9+/=]+$/.test(b64.slice(0,200)))return json(res,400,{error:"Áudio inválido ou grande demais. Grave um trecho menor (até ~60 segundos)."});
+          r=await CURSO.conversaVoz(u,{...base,audioB64:b64,mime:String(d.mime||"audio/wav")});
+        }else{
+          r=await CURSO.conversa(u,base);
+        }
+        // contador grátis + ajuste de nível sugerido pelo tutor ([[LEVEL:up|down]]) — 1 gravação (debounced), nunca crítica
+        const ord=CURSO.D.LEVEL_ORDER,cur=ord.indexOf(u.curso&&u.curso.nivel);
+        const c2={...(u.curso||{})};
+        if(!_pago)c2.gratisUsadas=(c2.gratisUsadas||0)+1;
+        if(r.ajuste&&cur>=0){const ni=Math.max(0,Math.min(ord.length-1,cur+(r.ajuste==="up"?1:-1)));if(ni!==cur){c2.nivel=ord[ni];c2.nivelLabel=CURSO.D.LEVEL_LABELS[ord[ni]];}}
+        setUser(s.user_email,{curso:c2});
+        return json(res,200,{texto:r.texto,ouvido:r.ouvido||undefined,ajuste:r.ajuste||null,nivel:c2.nivel||null,nivelLabel:c2.nivelLabel||null,gratisRestantes:_pago?null:Math.max(0,CURSO.MENSAGENS_GRATIS-(c2.gratisUsadas||0))});
+      }
+      return json(res,404,{error:"Rota do curso não encontrada."});
+    }catch(e){
+      console.warn("[curso]",e.message);
+      return json(res,/IA|áudio|resposta/i.test(e.message)?502:500,{error:e.message||"Erro no curso."});
+    }
+  }
+
   if(pathname==="/api/pedido"&&req.method==="POST"){
     const s=getSess(req);if(!s?.user_email)return json(res,401,{error:"Não autenticado."});
     // Rate-limit (auditoria 10/09/2026): era a única rota de dinheiro sem
@@ -11914,8 +12027,16 @@ filtrar();
       if(NEW_PURCHASES_BLOCKED&&!_isAdminCaller){
         return json(res,403,{error:"Assinaturas novas estão pausadas no momento por uma manutenção rápida — tente novamente em instantes.",newPurchasesBlocked:true});
       }
+      // 🎓 Curso de inglês: mesmo pedido/PIX/comprovante dos planos, outro produto. Preço SEMPRE do servidor (CURSO.precos()).
+      const _cursoPlano=CURSO.PLANOS_CURSO[String(d.plano||"").toLowerCase()]||null; // "fundador" | "mensal" | null
       let valorOficial=null;
-      if(planoKey&&(PLANO_PRECO_TAB[planoKey]||{})[diasReq]!=null){
+      if(_cursoPlano){
+        const _pc=CURSO.precos();
+        valorOficial=_cursoPlano==="fundador"?_pc.fundadorBRL:_pc.mensalBRL;
+        if(_cursoPlano==="fundador"&&!_isAdminCaller&&!(getUser(targetEmail)?.curso?.fundador)&&CURSO.vagasFundadorRestantes()<=0){
+          return json(res,409,{error:"As vagas de Aluno Fundador acabaram. Você ainda pode assinar o plano mensal do curso.",vagasEsgotadas:true});
+        }
+      }else if(planoKey&&(PLANO_PRECO_TAB[planoKey]||{})[diasReq]!=null){
         valorOficial=PLANO_PRECO_TAB[planoKey][diasReq];
       }else if(!_isAdminCaller){
         return json(res,400,{error:"Plano ou período inválido. Escolha um dos planos e prazos exibidos na tela."});
@@ -12014,9 +12135,9 @@ filtrar();
         userCity:String(d.userCity||"").slice(0,80),
         userState:String(d.userState||"").slice(0,60),
         userAddress:String(d.userAddress||"").slice(0,200),
-        plano:planoKey||d.plano||"vipro", // vip | vipro | doublepro
-        dias:planoKey?diasReq:(parseInt(d.dias)||30),
-        tipo:"plano",
+        plano:_cursoPlano?("curso_"+_cursoPlano):(planoKey||d.plano||"vipro"), // vip | vipro | doublepro | curso_fundador | curso_mensal
+        dias:_cursoPlano?(_cursoPlano==="fundador"?CURSO.precos().fundadorMeses:CURSO.precos().mensalMeses)*30:(planoKey?diasReq:(parseInt(d.dias)||30)),
+        tipo:_cursoPlano?"curso":"plano",
         valorTotal:valorOficial,
         // v193 LOTE 11: desconto SEMPRE 0. Nenhuma tela manda esse campo, mas
         // ele vinha do cliente e era impresso no aviso aos sócios ("(50%
@@ -12386,6 +12507,7 @@ filtrar();
           // pedido — o campo é `createdAt`), então pedido marcado pago sem
           // data de pagamento nunca entrava na janela de 3 dias.
           const _dup=DB_PEDIDOS.find(x=>x&&x.id!==pd.id&&x.userEmail===pd.userEmail
+            &&((x.tipo==="curso")===(pd.tipo==="curso")) // 🎓 plano de envio e curso são produtos diferentes — um não é duplicata do outro
             &&["pago","ativo"].includes(String(x.status||"").toLowerCase())
             &&(_agr-(_ts(x.ativadoEm)||_ts(x.pagoEm)||_ts(x.criadoEm)||_ts(x.createdAt)))<=_3d);
           if(_dup){
@@ -12430,6 +12552,10 @@ filtrar();
         // sessão de admin (login por usuário+senha em /api/admin-panel/login desde
         // o v172b, nunca mais Google) já garante quem é o editor; o e-mail da sessão
         // identifica quem fez a ação.
+        // 🎓 Aluno Fundador: vaga acabou entre o pedido e a aprovação → recusa ANTES de mexer em qualquer estado.
+        if(pd.tipo==="curso"&&pd.plano==="curso_fundador"&&!(getUser(pd.userEmail)?.curso?.fundador)&&CURSO.vagasFundadorRestantes()<=0){
+          return json(res,409,{error:"⛔ As vagas de Aluno Fundador acabaram. Cancele este pedido (e o cliente assina o mensal) ou aumente o nº de vagas em Configurações → Curso de inglês.",vagasEsgotadas:true});
+        }
         const editorKey=editorFromEmail(_sessAdminEmail(s));
         pd._ativadoEditor=editorKey==="andrew"?"Andrew":"Diego";
         pd._ativadoEditorEmail=_sessAdminEmail(s);
@@ -12459,9 +12585,25 @@ filtrar();
         // isAuto agora vêm de limitesDoPlanoNovo(planoKey), a mesma fonte
         // única já usada 2 linhas abaixo pra `vip.limits` — nunca mais uma
         // lista de nomes hardcoded que pode esquecer um plano.
-        const planoKey={vip:"vip",vipro:"vipro",doublepro:"doublepro",pro:"pro"}[String(pd.plano||"").toLowerCase()]||"vip";
+        const _ehCurso=pd.tipo==="curso";
+        const planoKey=_ehCurso?String(pd.plano):({vip:"vip",vipro:"vipro",doublepro:"doublepro",pro:"pro"}[String(pd.plano||"").toLowerCase()]||"vip");
         const dias=parseInt(pd.dias,10)||30;
-        pd.diasTotal=dias; // ⚠️ estorno-de-dias no cancelamento (abaixo) e a reconciliação do boot leem ESTE campo — sem ele, cancelar um pedido não devolve os dias
+        const _nomePl=_ehCurso?(planoKey==="curso_fundador"?"Curso de Inglês (Aluno Fundador)":"Curso de Inglês (mensal)"):nomePlanoDisplay(planoKey);
+        if(!_ehCurso)pd.diasTotal=dias; // ⚠️ estorno-de-dias no cancelamento (abaixo) e a reconciliação do boot leem ESTE campo — sem ele, cancelar um pedido não devolve os dias
+        if(_ehCurso){
+          // 🎓 CURSO: concede ACESSO ao curso (u.curso) — nunca dias de VIP, nunca limite de envio. Guardamos o que ESTE pedido
+          // concedeu pra o cancelamento desfazer exatamente isso (e nada mais).
+          const _uC=getUser(pd.userEmail);
+          const _antes=Number(_uC?.curso?.acessoAte)||0,_eraFund=!!_uC?.curso?.fundador;
+          const _patchC=_uC?CURSO.patchAcessoPago(_uC,planoKey==="curso_fundador"?"fundador":"mensal"):null;
+          if(!_patchC){
+            pd.ativadoEm=null;pd.ativadoPor=null;pd.status="pendente";
+            return json(res,409,{error:"Não foi possível liberar o curso (usuário não encontrado ou vagas de fundador esgotadas). Nada foi alterado."});
+          }
+          setUser(pd.userEmail,{curso:_patchC});
+          persist(USERS_FILE,DB_USERS); // acesso pago = dinheiro: grava na hora (nunca só no debounce)
+          pd.cursoConcedido={ms:(Number(_patchC.acessoAte)||0)-Math.max(Date.now(),_antes),fundadorNovo:!!_patchC.fundador&&!_eraFund};
+        }else{
         const _limAtivacao=limitesDoPlanoNovo(planoKey);
         const isManual=_limAtivacao.manual>0,isAuto=_limAtivacao.auto>0;
         // ⚠️ v171 (auditoria 11/09/2026): se ESTE pedido já tinha ativação
@@ -12499,6 +12641,7 @@ filtrar();
         addCredito(pd.userEmail,{dias,tipo:"pago",origem:"pagamento",
           motivo:`Plano ${nomePlanoDisplay(planoKey)} ${dias}d — pedido #${pd.id.slice(-8).toUpperCase()}`,
           dadoPor:pd._ativadoEditor||"Admin",pedidoId:pd.id,valor:pd.valorTotal||0});
+        } // fim do ramo "plano de envio" (o curso concedeu o acesso acima)
         const _pgTs=(typeof pd.pagoEm==="number"&&Number.isFinite(pd.pagoEm))?pd.pagoEm:Date.parse(String(pd.pagoEm||""));
         // 🎬 v237v: pedido da conta de TESTE NUNCA entra no caixa — confirmar
         // ativa o plano normalmente (mesmo VIP de sempre, pro vídeo mostrar o
@@ -12514,7 +12657,7 @@ filtrar();
             id:"fin_"+Date.now().toString(36),email:pd.userEmail,
             nome:pd.userName||pd.userEmail,plano:planoKey,
             dias,valor:pd.valorTotal||0,desconto:0,
-            nota:`Plano ${nomePlanoDisplay(planoKey)} ${dias}d — pedido #${pd.id.slice(-8).toUpperCase()}`,
+            nota:_ehCurso?`${_nomePl} — pedido #${pd.id.slice(-8).toUpperCase()}`:`Plano ${nomePlanoDisplay(planoKey)} ${dias}d — pedido #${pd.id.slice(-8).toUpperCase()}`,
             data:new Date().toISOString(),
             // v193 LOTE 11: cinto e suspensório — a criação já recusa data
             // sem sentido, mas pedido LEGADO pode ter `pagoEm` lixo gravado
@@ -12534,12 +12677,14 @@ filtrar();
             whatsapp:pd.userWhatsapp||""
           });
           _persistFinConferido("aprovação do pedido #"+pd.id.slice(-8).toUpperCase()); // MC5-P6: gravação conferida
-          console.log("[financeiro] plano ativado:",pd.userEmail,"R$",pd.valorTotal,"→",planoKey,dias+"d");
+          console.log("[financeiro] "+(_ehCurso?"curso liberado":"plano ativado")+":",pd.userEmail,"R$",pd.valorTotal,"→",planoKey,dias+"d");
         }
-        addLog(pd.userEmail,{status:"sistema",jobTitle:`✅ Plano ${nomePlanoDisplay(planoKey)} ativado (${dias}d) — pedido #${pd.id.slice(-8).toUpperCase()} confirmado`,company:"Pedido #"+pd.id.slice(-8).toUpperCase()});
+        addLog(pd.userEmail,{status:"sistema",jobTitle:`✅ ${_ehCurso?_nomePl+" liberado":"Plano "+nomePlanoDisplay(planoKey)+" ativado ("+dias+"d)"} — pedido #${pd.id.slice(-8).toUpperCase()} confirmado`,company:"Pedido #"+pd.id.slice(-8).toUpperCase()});
         persistPedidos();
-        _emailPlanoAtivado(pd,planoKey,dias); // aviso por e-mail (conta de suporte) pro Gmail cadastrado — não bloqueia a resposta do admin
-        acordarRoboAposPlano(pd.userEmail); // v125: robô dormindo por limite antigo acorda já
+        if(!_ehCurso){
+          _emailPlanoAtivado(pd,planoKey,dias); // aviso por e-mail (conta de suporte) pro Gmail cadastrado — não bloqueia a resposta do admin
+          acordarRoboAposPlano(pd.userEmail); // v125: robô dormindo por limite antigo acorda já
+        }
         return json(res,200,{ok:true,pedido:(()=>{const{comprovante,..._l}=pd;return _l;})(),plano:planoKey,dias});
       }
 
@@ -16016,6 +16161,18 @@ function _cancelarPedidoInterno(pd,opts){
       console.log(`[financeiro] pedido ${pd.id} cancelado — ${_nAnul} entrada(s) ANULADA(S) por AJUSTE− (original preservado no caixa)`);
     }catch(eA){console.error("[financeiro] anular caixa do cancelado:",eA.message);}
   }
+  // ── 🎓 Curso: desfaz EXATAMENTE o acesso que este pedido concedeu (nunca mexe em VIP) ──
+  if(pd.tipo==="curso"&&pd.ativadoEm&&pd.cursoConcedido){
+    const uCu=getUser(pd.userEmail);
+    if(uCu&&uCu.curso){
+      const cc={...uCu.curso};
+      cc.acessoAte=(Number(cc.acessoAte)||0)-(Number(pd.cursoConcedido.ms)||0);
+      if(pd.cursoConcedido.fundadorNovo){cc.fundador=false;cc.plano=cc.acessoAte>Date.now()?"mensal":null;}
+      setUser(pd.userEmail,{curso:cc});
+      persist(USERS_FILE,DB_USERS);
+      console.log(`[pedido] ${pd.id} cancelado — acesso ao curso de ${pd.userEmail} revertido`);
+    }
+  }
   // ── Estorno de DIAS: os dias SEGUEM o pedido ───────────────────────────
   if(pd.ativadoEm&&(pd.diasTotal||0)>0){
     const tgtC=getUser(pd.userEmail);
@@ -16858,6 +17015,8 @@ function autoAtivarProvisorio(pedidoId){
     // transferido/gasto antes da confirmação humana. Doação só credita com
     // o admin aprovando (o pré-check da IA continua mastigando o veredito).
     if(pd.tipo==="doacao"||pd.plano==="doacao") return false;
+    // 🎓 Curso de inglês NUNCA tem ativação provisória: o acesso só nasce com o admin aprovando (e consome vaga de fundador).
+    if(pd.tipo==="curso") return false;
     if(pd.status!=="pendente"||pd.ativadoEm||pd.autoAtivado) return false;
     const u=getUser(pd.userEmail); if(!u) return false;
     const now=Date.now(), DAY=86400_000;

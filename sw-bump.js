@@ -28,7 +28,7 @@ const crypto = require("crypto");
 
 // Arquivos que o navegador baixa e executa. Mudou qualquer um deles, o cache
 // precisa de nome novo. (Mesma lista do check do smoke — uma verdade só.)
-const ARQUIVOS_FRONT = ["index.html", "admin.html", "app.js", "h2b-extras-user.js"];
+const ARQUIVOS_FRONT = ["index.html", "admin.html", "app.js", "h2b-extras-user.js", "h2b-curso.js"];
 const SW = path.join(__dirname, "sw.js");
 
 function fingerprintFront(raiz = __dirname) {

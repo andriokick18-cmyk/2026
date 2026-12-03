@@ -750,6 +750,10 @@ tbody tr:hover{background:var(--glass2)}
            morriam com o processo. Fonte: /api/admin/backups, /api/admin/crashes,
            /api/admin/memoria. SEM alertas (ordem do dono). -->
       <div class="view" id="view-sistema">
+        <div class="panel" id="curso-admin">
+          <div class="panel-head"><h3>🎓 Curso de inglês</h3></div>
+          <div id="curso-admin-body" style="padding:14px">Carregando…</div>
+        </div>
         <div class="stat-grid" id="sis-grid">
           <div class="stat-card green"><div class="ic"><i class="ti ti-database"></i></div><div class="lbl">Último backup</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
           <div class="stat-card blue"><div class="ic"><i class="ti ti-archive"></i></div><div class="lbl">Backups guardados</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
@@ -1341,6 +1345,34 @@ function toast(msg,tipo){
 // interna (vip/vipro/doublepro) nunca muda — só o texto que a pessoa lê.
 var NOME_PLANO_ADM={vip:"Manual",vipro:"Turbo",doublepro:"Máximo",pro:"Pro"};
 
+// 🎓 Curso de inglês: preços/vagas editáveis, alunos e liberar/revogar acesso (cortesia — nunca vira receita)
+async function carregarCursoAdmin(){
+  var box=document.getElementById("curso-admin-body");if(!box)return;
+  try{
+    var d=await api("/api/admin/curso"),p=d.precos||{};
+    var h='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">';
+    [["fundadorBRL","Fundador (R$)"],["mensalBRL","Mensal (R$)"],["fundadorMeses","Fundador (meses)"],["mensalMeses","Mensal (meses)"],["fundadorVagas","Vagas fundador"]].forEach(function(c){
+      h+='<label style="font-size:12px">'+esc(c[1])+'<input id="cu-'+c[0]+'" type="number" step="0.01" value="'+esc(String(p[c[0]]))+'" style="width:100%"></label>';
+    });
+    h+='</div><button class="btn btn-primary" style="margin-top:10px" onclick="salvarCursoAdmin()">Salvar preços</button>';
+    h+='<div style="margin-top:10px;font-size:13px">Vagas de fundador: <b>'+esc(String(d.vagasUsadas))+'</b> usadas · <b>'+esc(String(d.vagasRestantes))+'</b> restantes · alunos com acesso ativo: <b>'+esc(String(d.alunosComAcesso))+'</b></div>';
+    h+='<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><input id="cu-email" placeholder="e-mail do aluno" style="flex:1;min-width:200px"><input id="cu-dias" type="number" placeholder="dias (negativo revoga)" style="width:170px"><button class="btn" onclick="liberarCursoAdmin()">Liberar / revogar</button></div>';
+    h+='<div style="margin-top:12px;max-height:260px;overflow:auto;font-size:12.5px">';
+    (d.alunos||[]).forEach(function(a){
+      h+='<div style="padding:6px 0;border-top:1px solid var(--border,#ddd)"><b>'+esc(a.email)+'</b> · '+esc(a.plano||"teste")+(a.fundador?" 🏅":"")+' · '+(a.acessoAte>Date.now()?'acesso até '+esc(fmtData(a.acessoAte)):'sem acesso')+' · '+esc(a.nivel||"sem nível")+' · grátis usadas: '+esc(String(a.gratisUsadas))+'</div>';
+    });
+    box.innerHTML=h+'</div>';
+  }catch(e){box.textContent="Erro: "+e.message;}
+}
+async function salvarCursoAdmin(){
+  var b={};["fundadorBRL","mensalBRL","fundadorMeses","mensalMeses","fundadorVagas"].forEach(function(k){b[k]=parseFloat(document.getElementById("cu-"+k).value);});
+  try{await api("/api/admin/curso",{method:"POST",body:b});toast("Preços do curso salvos ✓","g");carregarCursoAdmin();}catch(e){toast(e.message,"r");}
+}
+async function liberarCursoAdmin(){
+  var em=document.getElementById("cu-email").value.trim(),dias=parseInt(document.getElementById("cu-dias").value,10);
+  try{await api("/api/admin/curso/liberar",{method:"POST",body:{email:em,dias:dias}});toast("Acesso atualizado ✓","g");carregarCursoAdmin();}catch(e){toast(e.message,"r");}
+}
+
 async function api(path,opts){
   opts=opts||{};
   var init={method:opts.method||"GET",credentials:"include",headers:{}};
@@ -1642,7 +1674,7 @@ function switchTab(nome){
   toggleSidebar(false);
   if(nome==="planilhas")loadPlanilhas();else _plStop();
   if(nome==="notificacoes")loadNotificacoes();
-  if(nome==="sistema")carregarSistema();
+  if(nome==="sistema"){carregarSistema();carregarCursoAdmin();}
   if(nome==="reviews")rvCarregar("pending");
   if(nome==="conformidade")confRender();
   // 🩺 v188 LOTE 6: o vigia é lido quando a aba abre (nunca no boot — o
