@@ -3389,6 +3389,20 @@ async function drillAdminSettingsLegado() {
         let e3 = ""; try { await c3.conversa({}, { moduleKey: "do-zero", scenarioKey: "cumprimentos", mensagens: [], aula: 1 }); } catch (e) { e3 = e.message; }
         check("🛠️ curso/IA: erro da Google (429) vira mensagem clara pro aluno e o erro REAL (status+mensagem) fica guardado", /Limite de uso/.test(e3) && c3.ultimoErro()?.status === 429 && /Quota/.test(c3.ultimoErro()?.msg || ""), e3 + JSON.stringify(c3.ultimoErro()));
       }
+      // 🗣️ 03/12/2026: o MÓDULO manda no idioma/tamanho — Do Zero explica em PORTUGUÊS com frases curtas mesmo com a conta no nível Avançado
+      {
+        const mc = require("./mod-curso.js").createCurso({ getSettings: () => ({}), listUsers: () => [], geminiGenerate: async () => ({}) });
+        const pz = mc.promptTutor({ moduleKey: "do-zero", scenarioKey: "cumprimentos", nivelLabel: "Avançado (B2–C1)", aula: 1 });
+        check("🗣️ curso: módulo Do Zero manda explicar em PORTUGUÊS, frases curtas, e o nível AVANÇADO da conta NÃO entra no prompt", /EXPLAIN EVERYTHING IN BRAZILIAN PORTUGUESE/.test(pz) && /at most 6 words/.test(pz) && !/placement test/.test(pz) && pz.lastIndexOf("MODULE LANGUAGE POLICY") > pz.indexOf("Reply only in English"), pz.slice(-300));
+        const pb = mc.promptTutor({ moduleKey: "basico", scenarioKey: "present-simple", nivelLabel: "Avançado", aula: 1 });
+        const pa = mc.promptTutor({ moduleKey: "avancado", scenarioKey: "passive", nivelLabel: "Iniciante", aula: 1 });
+        check("🗣️ curso: Básico explica em português com inglês simples; Avançado fala inglês natural — o módulo vence o nível da conta nos dois sentidos", /simple BRAZILIAN PORTUGUESE/.test(pb) && !/placement test/.test(pb) && /natural English/.test(pa) && !/placement test/.test(pa), "");
+        const pe = mc.promptTutor({ moduleKey: "entrevista", scenarioKey: "consulado", nivelLabel: "Avançado", aula: 1 });
+        check("🗣️ curso: módulos de CENÁRIO (entrevista) continuam usando o nível da conta e SEM política de aula", /placement test/.test(pe) && !/MODULE LANGUAGE POLICY/.test(pe), "");
+        const srvSrc = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
+        check("⚡ curso: a tutora usa a cadeia RÁPIDA do Gemini (flash-lite primeiro, 1 tentativa/12s, teto 32s) e NÃO a cadeia de leitura de comprovante (modelo mais novo/lento)",
+          /GEMINI_CHAT_CADEIA=\["gemini-2.5-flash-lite"/.test(srvSrc) && /GEMINI_CHAT_TENTATIVA_MS=12000,GEMINI_CHAT_TETO_MS=32000/.test(srvSrc) && /geminiGenerate:\(body,opts\)=>_geminiGenerateContent\(body,undefined,\{rapido:true/.test(srvSrc), "");
+      }
       await req2("POST", "/api/test/login", { token: TEST_TOKEN, email: "aluno-curso@test.com", name: "Aluno Curso" });
       const tGet = await get("/api/curso/teste");
       check("🎓 curso: GET teste traz 14 perguntas sem o campo do gabarito", tGet.json?.perguntas?.length === 14 && !/correct/i.test(tGet.body), tGet.body.slice(0, 120));

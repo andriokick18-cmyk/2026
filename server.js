@@ -7679,7 +7679,7 @@ const { createNotif: _createNotif } = require("./mod-notif.js");
 const CURSO=require("./mod-curso.js").createCurso({
   getSettings:()=>DB_ADMIN_SETTINGS.curso,
   listUsers:()=>Object.values(DB_USERS),
-  geminiGenerate:(body)=>_geminiGenerateContent(body)
+  geminiGenerate:(body,opts)=>_geminiGenerateContent(body,undefined,{rapido:true,...(opts||{})})
 });
 const NOTIF = _createNotif({
   fs, path, DATA_DIR, httpsReq, buildMime: (o) => buildMime(o), encStr, decStr,
@@ -16831,21 +16831,32 @@ const GEMINI_TENTATIVA_MS=60000,GEMINI_TETO_MS=150000,GEMINI_RUIM_TTL_MS=30*6000
 const _gmRuim=new Map();
 function _gmMarcaRuim(m){if(_gmRuim.size>=20)_gmRuim.delete(_gmRuim.keys().next().value);_gmRuim.set(m,Date.now()+GEMINI_RUIM_TTL_MS);}
 function _gmEhRuim(m){const ate=_gmRuim.get(m);if(!ate)return false;if(Date.now()>ate){_gmRuim.delete(m);return false;}return true;}
-async function _geminiGenerateContent(body,reqFn){
+// ⚡ CONVERSA EM TEMPO REAL (tutora do "Inglês Para a Vida", 03/12/2026 — "mais de 30s pra responder 'Hello!'"): a cadeia padrão acima
+// prioriza o modelo MAIS NOVO da lista da Google (um "thinking" lento, certo pra ler comprovante, errado pra bate-papo). Chat usa uma cadeia
+// RÁPIDA própria: flash-lite primeiro, 1 tentativa por modelo, 12s cada (áudio: opts.tentativaMs) e teto de 30s no total — se um modelo
+// trava, a troca pro próximo é em segundos, não em minutos. GEMINI_MODEL_RAPIDO no Render fixa o 1º da fila.
+const GEMINI_CHAT_CADEIA=["gemini-2.5-flash-lite","gemini-2.0-flash","gemini-flash-lite-latest","gemini-2.5-flash"];
+const GEMINI_CHAT_TENTATIVA_MS=12000,GEMINI_CHAT_TETO_MS=32000;
+let _gmOkChat=null;
+async function _geminiGenerateContent(body,reqFn,opts){
   reqFn=reqFn||httpsReq;
+  const rapido=!!(opts&&opts.rapido);
+  const TETO=rapido?GEMINI_CHAT_TETO_MS:GEMINI_TETO_MS;
   const t0=Date.now(),diag=[],teste=!!process.env.TEST_LOGIN_TOKEN;
-  const todos=[...new Set([process.env.GEMINI_MODEL,_gmOk,...(await _geminiModelosDisponiveis(reqFn)),...GEMINI_RESERVA].filter(Boolean))];
-  const cand=[...todos.filter(m=>!_gmEhRuim(m)),...todos.filter(m=>_gmEhRuim(m))].slice(0,6);
+  const todos=rapido
+    ?[...new Set([process.env.GEMINI_MODEL_RAPIDO,_gmOkChat,...GEMINI_CHAT_CADEIA].filter(Boolean))]
+    :[...new Set([process.env.GEMINI_MODEL,_gmOk,...(await _geminiModelosDisponiveis(reqFn)),...GEMINI_RESERVA].filter(Boolean))];
+  const cand=[...todos.filter(m=>!_gmEhRuim(m)),...todos.filter(m=>_gmEhRuim(m))].slice(0,rapido?4:6);
   let ultimo=null;
   for(const m of cand){
     const ruim=_gmEhRuim(m);
-    for(let tent=1;tent<=(ruim?1:2);tent++){
-      if(Date.now()-t0>GEMINI_TETO_MS)break;
+    for(let tent=1;tent<=((ruim||rapido)?1:2);tent++){
+      if(Date.now()-t0>TETO)break;
       const ti=Date.now();let r=null,erro=null;
-      try{r=await reqFn({hostname:"generativelanguage.googleapis.com",path:`/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,method:"POST",headers:{"Content-Type":"application/json"},timeoutMs:(ruim||tent>1)?GEMINI_RUIM_TENTATIVA_MS:GEMINI_TENTATIVA_MS},body);}
+      try{r=await reqFn({hostname:"generativelanguage.googleapis.com",path:`/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,method:"POST",headers:{"Content-Type":"application/json"},timeoutMs:rapido?Math.min((opts&&opts.tentativaMs)||GEMINI_CHAT_TENTATIVA_MS,Math.max(4000,TETO-(Date.now()-t0))):((ruim||tent>1)?GEMINI_RUIM_TENTATIVA_MS:GEMINI_TENTATIVA_MS)},body);}
       catch(e){erro=e.message||String(e);}
       diag.push({modelo:m,tentativa:tent,status:r?r.status:null,erro:erro,ms:Date.now()-ti,ruim:ruim||undefined});
-      if(r&&r.status===200){_gmOk=m;_gmRuim.delete(m);return {r,model:m,diag};}
+      if(r&&r.status===200){if(rapido)_gmOkChat=m;else _gmOk=m;_gmRuim.delete(m);return {r,model:m,diag};}
       if(!r||r.status===429||r.status>=500)_gmMarcaRuim(m);
       if(r){ultimo={r,model:m,diag};console.warn(`[precheck] modelo ${m} respondeu ${r.status} em ${Date.now()-ti}ms: ${JSON.stringify(r.body).slice(0,140)}`);}
       else console.warn(`[precheck] modelo ${m} falhou em ${Date.now()-ti}ms (tentativa ${tent}/2): ${erro}`);
@@ -16855,7 +16866,7 @@ async function _geminiGenerateContent(body,reqFn){
       if(!transit)break;
       if(!ruim&&tent<2)await new Promise(ok=>setTimeout(ok,teste?30:3000));
     }
-    if(Date.now()-t0>GEMINI_TETO_MS)break;
+    if(Date.now()-t0>TETO)break;
   }
   if(ultimo){ultimo.diag=diag;return ultimo;}
   const e=new Error(_geminiResumoDiag(diag));e.diag=diag;throw e; // nenhuma resposta HTTP de nenhum modelo (só timeout/rede)

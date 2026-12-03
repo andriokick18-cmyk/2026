@@ -114,9 +114,25 @@ How you behave:
   const REGRA_TEXTO = "\n\nFormat: plain text only, no markdown lists or headings. Your messages are shown in a chat bubble and also read aloud.";
   const REGRA_NIVEL = "\n\nIf — and only if — the student clearly says the pace or level feels too hard or too easy for them going forward (not one single mistake), end your reply with the exact marker [[LEVEL:down]] or [[LEVEL:up]] on its own at the very end. Never mention the marker.";
   const REGRA_VOZ = "\n\nYou are listening to the student's actual voice recording, so you can hear pronunciation. Still follow the rules above: pronunciation feedback is rare — at most once every 4–5 turns, only for something that would really confuse a listener. When you do it, say the word correctly ONCE, naturally inside your reply, and keep going; do not ask the student to repeat it. Your reply is spoken out loud, so keep it short (2–4 sentences) and finish every sentence.";
+  // 🗣️ POLÍTICA DE IDIOMA DO MÓDULO (dono, 03/12/2026 — "quem é do zero precisa de explicação em português e frases curtas; o módulo manda,
+  // mesmo que a conta esteja Avançada"): nos módulos de AULA (Do Zero/Básico/Intermediário/Avançado) o NÍVEL DO MÓDULO decide o idioma e o
+  // tamanho das frases — o nível da conta (teste de nível) NUNCA sobrescreve isso. Vai no FIM do prompt (maior prioridade) e vence o
+  // "reply only in English" do CORE.
+  const POLITICA = {
+    zero: "MODULE LANGUAGE POLICY — HIGHEST PRIORITY, overrides every other rule above (including 'reply only in English' and the student's placement level). This student is a COMPLETE BEGINNER who understands almost no English. EXPLAIN EVERYTHING IN BRAZILIAN PORTUGUESE. Use English ONLY for the example words/phrases being taught, always right next to its Portuguese meaning, like: Hello (Olá). English sentences: at most 6 words each, one idea each. Each reply: at most 3 short lines, under 50 words in total, ending with ONE very easy question or a tiny exercise. If the student writes in Portuguese, answer in Portuguese. Never write a long paragraph. Never write a long English sentence. Praise small wins in Portuguese (Muito bem!).",
+    basico: "MODULE LANGUAGE POLICY — HIGHEST PRIORITY, overrides the student's placement level. This student is a BEGINNER. Explain the grammar point in simple BRAZILIAN PORTUGUESE (1-2 short sentences), then practice in very simple English: sentences of at most 10 words, with a Portuguese translation in parentheses for every new word. Each reply: under 70 words, ending with ONE easy question. If the student writes in Portuguese, help in Portuguese.",
+    intermediario: "MODULE LANGUAGE POLICY — HIGHEST PRIORITY, overrides the student's placement level. This student is INTERMEDIATE: speak English at a normal-but-clear pace with short sentences (at most 15 words); give the Portuguese meaning in parentheses only for new or difficult words and when the student seems lost. Each reply: under 90 words, ending with ONE question.",
+    avancado: "MODULE LANGUAGE POLICY: this student is ADVANCED: speak natural English; use Portuguese only if explicitly asked. Keep replies under 120 words, ending with ONE question or prompt.",
+  };
   function promptTutor({ moduleKey, scenarioKey, nivelLabel, aula, voz }) {
     const n = Number.isFinite(aula) && aula > 0 ? Math.min(aula, 999) : 1;
+    const mod = D.getModule(moduleKey), lessonLevel = mod && mod.lesson ? mod.level : null;
     let p = CORE + guiaCenario(moduleKey, scenarioKey);
+    if (lessonLevel) {
+      // módulo de aula: o nível do MÓDULO manda; a abertura é fixa (tema da aula), sem "sugerir tópico do dia" nem ritmo de entrevista
+      p += `\n\nThis is lesson ${n}. If there is no student message yet, open the lesson yourself with a short greeting${lessonLevel === "zero" || lessonLevel === "basico" ? " in Portuguese" : ""}, a tiny explanation of today's topic, and ONE easy question. Do NOT suggest other topics — the topic is fixed by the lesson above.`;
+      return p + REGRA_TEXTO + REGRA_NIVEL.replace(/If — and only if.*$/s, "Do not use any level marker in lesson modules.") + (voz ? REGRA_VOZ : "") + "\n\n" + (POLITICA[lessonLevel] || "");
+    }
     if (nivelLabel) p += `\n\nThe student already took a placement test and their English level is: ${nivelLabel}. Use this as the real starting point — don't treat them as a total beginner if this level is higher.`;
     p += `\n\nThis is lesson ${n} with this student. Pace: lesson 1 is basic (greetings, simple personal questions); lessons 2–3 build daily-life phrases and simple interview questions; lessons 4–6 move into visa/job interview practice and workplace situations; from lesson 7 on, fuller and more natural interview simulation. Real visa/job interviews start soon, so keep a steady, fairly brisk pace. If there is no student message yet, open the conversation yourself: greet them, say this is lesson ${n}, suggest a topic for today and ask if they want that or something else.`;
     return p + REGRA_TEXTO + REGRA_NIVEL + (voz ? REGRA_VOZ : "");
@@ -142,11 +158,13 @@ How you behave:
     if (c.length && sys) c[0].parts = [{ text: "[INSTRUCTIONS — follow them strictly]\n" + sys + "\n[END INSTRUCTIONS]\n\n" }].concat(c[0].parts);
     return { contents: c, generationConfig: body.generationConfig };
   };
-  async function chama(body, tag) {
+  async function chama(body, tag, opts) {
     let b = body;
+    const t0 = Date.now();
     for (let tent = 1; tent <= 3; tent++) {
       let g;
-      try { g = await geminiGenerate(b); }
+      if (tent > 1 && Date.now() - t0 > 40000) break; // chat tem que ser rápido: nada de ficar o minuto inteiro tentando
+      try { g = await geminiGenerate(b, opts); }
       catch (e) { registraErro(tag, { fase: "rede/todos os modelos falharam", erro: String(e.message || e).slice(0, 300) }); throw new Error("A IA não respondeu agora. Tente de novo em instantes."); }
       const r = g && g.r;
       if (!r || r.status !== 200) {
@@ -189,7 +207,7 @@ How you behave:
       generationConfig: { temperature: 0.6, maxOutputTokens: 1536, responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { heard: { type: "STRING" }, reply: { type: "STRING" } }, required: ["heard", "reply"] } },
     };
     let texto;
-    try { ({ texto } = await chama(body, "voz")); }
+    try { ({ texto } = await chama(body, "voz", { tentativaMs: 20000 })); }
     catch (e) { throw new Error("A IA não conseguiu ouvir o áudio agora. Tente de novo ou escreva a mensagem."); }
     let j = {}; try { j = JSON.parse(texto); } catch (e) { registraErro("voz", { fase: "JSON inválido", amostra: String(texto).slice(0, 160) }); }
     const t = limpa(j.reply); if (!t.texto) throw new Error("Não deu pra entender o áudio. Fale mais perto do microfone e tente de novo.");

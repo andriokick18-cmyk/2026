@@ -161,16 +161,22 @@
   }
   function cursoPintarMsgs(){
     var box=document.getElementById("cr-chat");if(!box||!CHAT)return;
-    box.innerHTML=CHAT.msgs.map(function(m){return '<div class="cr-msg '+(m.role==="assistant"?"ai":"me")+'">'+esc(m.content)+'</div>';}).join("")+(CHAT.busy?'<div class="cr-msg ai"><span class="spin spin-sm"></span></div>':'');
+    box.innerHTML=CHAT.msgs.map(function(m){return '<div class="cr-msg '+(m.role==="assistant"?"ai":"me")+'">'+esc(m.content)+'</div>';}).join("")+(CHAT.busy?'<div class="cr-msg ai"><span class="spin spin-sm"></span></div>':'')+(CHAT.falhou&&!CHAT.busy?'<button class="btn btn-primary btn-sm" style="align-self:flex-start" onclick="cursoTentarDeNovo()">↻ Tentar de novo</button>':'');
     box.lastElementChild&&box.lastElementChild.scrollIntoView({block:"end",behavior:"smooth"});
   }
+  // Voz do navegador: lê CADA frase no idioma certo (PT nas explicações, EN nos exemplos) — no módulo Do Zero a tutora mistura os dois.
+  var PT_RE=/[ãõçáéíóúâêô]|\b(você|voce|vamos|olá|ola|muito|bem|não|nao|significa|uma|um|para|com|que|é|de|do|da|em|seu|sua|agora|exemplo|tente|diga|como|qual|isso|esse|essa|vez|palavra|frase)\b/i;
   function cursoFalar(txt){
     try{
       if(!CHAT||!CHAT.falar||!window.speechSynthesis)return;
       window.speechSynthesis.cancel();
-      var u=new SpeechSynthesisUtterance(String(txt));u.lang="en-US";
-      var nv=(MEU&&MEU.acesso&&MEU.acesso.nivel)||"";u.rate=nv==="iniciante"?0.8:(nv==="basico"?0.9:1);
-      window.speechSynthesis.speak(u);
+      var nv=(MEU&&MEU.acesso&&MEU.acesso.nivel)||"";
+      var partes=String(txt).replace(/\(([^)]*)\)/g,". ($1). ").split(/(?<=[.!?])\s+/).map(function(x){return x.replace(/[()]/g,"").trim();}).filter(function(x){return x.length>0;});
+      partes.slice(0,12).forEach(function(fr){
+        var pt=PT_RE.test(fr),u=new SpeechSynthesisUtterance(fr);
+        u.lang=pt?"pt-BR":"en-US";u.rate=pt?1:(nv==="iniciante"?0.8:(nv==="basico"?0.9:1));
+        window.speechSynthesis.speak(u);
+      });
     }catch(e){}
   }
   window.cursoPararVoz=function(){try{window.speechSynthesis&&window.speechSynthesis.cancel();}catch(e){}if(REC){try{REC.parar(true);}catch(e){}}};
@@ -183,15 +189,20 @@
   };
   function aposResposta(d,textoAi,ouvido){
     if(d.paywall){CHAT.busy=false;cursoPintarMsgs();cursoPaywall();return;}
-    if(!d.texto){CHAT.busy=false;if(ouvido===null&&CHAT.msgs.length&&CHAT.msgs[CHAT.msgs.length-1].role==="user"){}CHAT.msgs.push({role:"assistant",content:"⚠️ "+(d.error||"A tutora não respondeu agora. Tente de novo.")});cursoPintarMsgs();return;}
+    if(!d.texto){CHAT.busy=false;if(ouvido===null&&CHAT.msgs.length&&CHAT.msgs[CHAT.msgs.length-1].role==="user"){}CHAT.msgs.push({role:"assistant",content:"⚠️ "+(d.error||"A tutora não respondeu agora. Tente de novo."),erro:true});CHAT.falhou=true;cursoPintarMsgs();return;}
     CHAT.busy=false;CHAT.msgs.push({role:"assistant",content:d.texto});
     if(typeof d.gratisRestantes==="number"){MEU.gratisRestantes=d.gratisRestantes;var e=document.getElementById("cr-gratis");if(e)e.innerHTML='🎁 Mensagens grátis restantes: <b>'+esc(String(d.gratisRestantes))+'</b>';}
     if(d.nivelLabel){MEU.acesso.nivel=d.nivel;MEU.acesso.nivelLabel=d.nivelLabel;}
     cursoPintarMsgs();cursoFalar(d.texto);
   }
+  window.cursoTentarDeNovo=function(){
+    var C=CHAT;if(!C)return;C.falhou=false;
+    while(C.msgs.length&&C.msgs[C.msgs.length-1].erro)C.msgs.pop(); // tira o aviso de erro e refaz a mesma pergunta
+    cursoPedirIA();
+  };
   function cursoPedirIA(){
-    var C=CHAT;if(!C||C.busy)return;C.busy=true;cursoPintarMsgs();
-    post("/api/curso/chat",{moduleKey:C.mod.key,scenarioKey:C.cen.key,mensagens:C.msgs,aula:(MEU.acesso&&MEU.acesso.aula)||1}).then(function(d){aposResposta(d);}).catch(function(){C.busy=false;cursoPintarMsgs();toast("Sem conexão.","r");});
+    var C=CHAT;if(!C||C.busy)return;C.falhou=false;C.busy=true;cursoPintarMsgs();
+    post("/api/curso/chat",{moduleKey:C.mod.key,scenarioKey:C.cen.key,mensagens:C.msgs.filter(function(m){return !m.erro;}),aula:(MEU.acesso&&MEU.acesso.aula)||1}).then(function(d){aposResposta(d);}).catch(function(){C.busy=false;cursoPintarMsgs();toast("Sem conexão.","r");});
   }
   window.cursoEnviar=function(){
     var C=CHAT,t=document.getElementById("cr-txt");if(!C||!t||C.busy)return;
@@ -231,7 +242,7 @@
           return ac.decodeAudioData(ab).then(function(buf){try{ac.close();}catch(e){}return paraWav(buf);});
         }).then(function(wav){
           C.busy=true;C.msgs.push({role:"user",content:"🎙️ (mensagem de voz)"});cursoPintarMsgs();
-          return post("/api/curso/voz",{moduleKey:C.mod.key,scenarioKey:C.cen.key,mensagens:C.msgs.slice(0,-1),audio:b64(wav),mime:"audio/wav",aula:(MEU.acesso&&MEU.acesso.aula)||1});
+          return post("/api/curso/voz",{moduleKey:C.mod.key,scenarioKey:C.cen.key,mensagens:C.msgs.slice(0,-1).filter(function(m){return !m.erro;}),audio:b64(wav),mime:"audio/wav",aula:(MEU.acesso&&MEU.acesso.aula)||1});
         }).then(function(d){
           if(d&&d.ouvido){C.msgs[C.msgs.length-1].content="🎙️ "+d.ouvido;}
           else if(d&&!d.texto){C.msgs.pop();}
