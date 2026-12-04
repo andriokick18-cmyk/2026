@@ -3359,6 +3359,21 @@ async function drillAdminSettingsLegado() {
       check("🎓 curso: reconciliação de planos do boot IGNORA pedido de curso (não inventa dias de VIP)", recC.json?.ok === true && !(recC.json?.relatorio || []).some((x) => x.email === "aluno-curso@test.com"), JSON.stringify(recC.json?.relatorio || []).slice(0, 160));
       const dupC = await req2("PATCH", "/api/pedido/" + pdCId, { status: "ativo" });
       check("🎓 curso: dupla aprovação do mesmo pedido de curso é barrada (409)", dupC.status === 409, dupC.body.slice(0, 100));
+      // 🎓 04/12/2026: pagamentos do Inglês Para a Vida SEPARADOS dos planos no admin — receita só do curso, soma fecha com o caixa todo, Conferência filtra por produto
+      {
+        const rsI = await get("/api/admin/curso/resumo");
+        const rI = rsI.json || {};
+        check("🎓 admin Inglês: /api/admin/curso/resumo traz a receita SÓ do Inglês Para a Vida (o pedido aprovado entra), separada dos planos de envio",
+          rI.ok === true && rI.receita?.total >= info0.json?.precos?.mensalBRL && rI.receita?.hoje >= info0.json?.precos?.mensalBRL && rI.pedidos?.ativo >= 1, JSON.stringify(rI).slice(0, 220));
+        check("🎓 admin Inglês: receita do Inglês + receita dos planos = total do caixa inteiro (a MESMA régua 13n, só com filtro — nenhuma 2ª verdade, delta R$0)",
+          Math.abs((rI.receita?.total || 0) + (rI.receitaPlanos?.total || 0) - (rI.receitaGlobal?.total || 0)) < 0.011, JSON.stringify({ c: rI.receita?.total, p: rI.receitaPlanos?.total, g: rI.receitaGlobal?.total }));
+        const cfC = await get("/api/admin/conferencia?produto=curso"), cfP = await get("/api/admin/conferencia?produto=planos");
+        check("🎓 admin Inglês: Conferência filtrada por produto separa os pagamentos — 'curso' só tem plano curso_*, 'planos' nunca tem curso_*",
+          (cfC.json?.rows || []).length >= 1 && (cfC.json.rows || []).every((r) => String(r.plano || "").startsWith("curso_")) && (cfP.json?.rows || []).length >= 1 && !(cfP.json.rows || []).some((r) => String(r.plano || "").startsWith("curso_")), JSON.stringify({ c: (cfC.json?.rows || []).length, p: (cfP.json?.rows || []).length }));
+        const admHtml = fs.readFileSync(path.join(__dirname, "admin.html"), "utf8");
+        check("🎓 admin Inglês: aba PRÓPRIA no admin (sidebar + view + tabela de pagamentos com aprovar/cancelar/comprovante), pedidos do Inglês FORA da aba Pedidos (planos) e filtro de produto na Conferência",
+          /data-view="ingles"/.test(admHtml) && /id="view-ingles"/.test(admHtml) && /id="tbl-ingles"/.test(admHtml) && /async function carregarIngles\(/.test(admHtml) && /filter\(function\(pd\)\{return pd\.tipo!=="curso";\}\)/.test(admHtml) && /id="cf-produto"/.test(admHtml) && /curso-admin/.test(admHtml) && !/id="view-sistema">\s*<div class="panel" id="curso-admin"/.test(admHtml), "");
+      }
       const cancC = await req2("PATCH", "/api/pedido/" + pdCId, { status: "cancelado", notaAdmin: "teste curso" });
       const udC2 = (await get("/api/admin/user-detail/" + encodeURIComponent("aluno-curso@test.com"))).json?.user;
       check("🎓 curso: cancelar o pedido DESFAZ exatamente o acesso concedido (volta a não ter acesso ativo)", cancC.json?.ok === true && !(udC2?.curso?.acessoAte > Date.now()), JSON.stringify(udC2?.curso).slice(0, 160));
@@ -7506,7 +7521,7 @@ async function drillAdminSettingsLegado() {
       _rsRota.length > 200 && /criarBackupCompleto\(\)/.test(_rsRota) && /congelarGravacoes\(/.test(_rsRota) && /storagePersist\(path\.join\(DATA_DIR,f\),data\)/.test(_rsRota) && /process\.exit\(0\)/.test(_rsRota) && _rsRota.indexOf("criarBackupCompleto()") < _rsRota.indexOf("congelarGravacoes(") && _rsRota.indexOf("congelarGravacoes(") < _rsRota.indexOf("storagePersist(path.join(DATA_DIR,f),data)") &&
       _adm974.includes('data-view="sistema"') && ["view-sistema", "sis-grid", "sis-backups", "sis-crashes", "sis-resumo", "modal-restaurar", "rs-confirma", "rs-plano"].every((id) => _adm974.includes('id="' + id + '"')) &&
       ["carregarSistema", "criarBackup", "verPlanoRestauro", "abrirRestaurar", "restaurarBackupConfirmar", "rodarResumoOntem"].every((f) => new RegExp("async function " + f + "\\(").test(_adm974)) &&
-      _adm974.includes('"/api/admin/backup/restaurar"') && _adm974.includes("dryRun:true") && _adm974.includes("confirmar:dig") && /if\(nome==="sistema"\)\{carregarSistema\(\);carregarCursoAdmin\(\);\}/.test(_adm974),
+      _adm974.includes('"/api/admin/backup/restaurar"') && _adm974.includes("dryRun:true") && _adm974.includes("confirmar:dig") && /if\(nome==="sistema"\)\{carregarSistema\(\);\}/.test(_adm974),
       "faltou peça da F5 (backups) — " + JSON.stringify({ cr: Array.isArray(_crash974?.crashes), pge: _pge974.length, rota: _rsRota.length }));
     // 📈 v975 (F6 da lista de 100 — itens 9 e 10): renovações previstas (valor
     // pela tabela do plano no período que a pessoa já tem), MRR e churn.
@@ -7602,7 +7617,7 @@ async function drillAdminSettingsLegado() {
     const _views977 = [..._adm977.matchAll(/<div class="view(?: active)?" id="view-([a-z]+)"/g)].map((m) => m[1]);
     const _orfas977 = _views977.filter((v) => !_botoes977.includes(v) && !_sub977.includes(v));
     check("🧭 v977: o menu do admin tem no máximo 10 botões (regra 14 — o secundário mora DENTRO da tela-mãe), toda view tem botão OU sub-aba (nenhuma tela órfã), o botão do pai fica aceso nas telas-filhas e a barra de sub-abas é desenhada pela switchTab",
-      _botoes977.length >= 7 && _botoes977.length <= 11 && _orfas977.length === 0 && _views977.length >= 12 &&
+      _botoes977.length >= 7 && _botoes977.length <= 12 /* 04/12/2026: +1 = aba própria do Inglês Para a Vida (o dono mandou separar os pagamentos dele dos planos) */ && _orfas977.length === 0 && _views977.length >= 12 &&
       ["overview", "caixa", "pagantes", "usuarios", "pendentes", "operacao", "planilhas", "reviews", "conformidade", "sistema"].every((v) => _botoes977.includes(v)) &&
       ["socios", "conferencia", "dre", "notificacoes"].every((v) => _sub977.includes(v) && !_botoes977.includes(v)) &&
       /var PAI_ABA=\{socios:"caixa",conferencia:"caixa",dre:"caixa",notificacoes:"operacao"\}/.test(_adm977) &&

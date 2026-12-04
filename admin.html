@@ -305,6 +305,7 @@ tbody tr:hover{background:var(--glass2)}
       <div class="sb-section">Clientes</div>
       <button class="sb-item" data-view="usuarios" onclick="switchTab('usuarios')"><i class="ti ti-users"></i> Usuários</button>
       <button class="sb-item" data-view="pendentes" onclick="switchTab('pendentes')"><i class="ti ti-hourglass"></i> Pedidos Pendentes <span class="pill" id="pill-pendentes" style="display:none">0</span></button>
+      <button class="sb-item" data-view="ingles" onclick="switchTab('ingles')"><i class="ti ti-language"></i> 🎓 Inglês Para a Vida <span class="pill" id="pill-ingles" style="display:none"></span></button>
       <div class="sb-section">Operação</div>
       <button class="sb-item" data-view="operacao" onclick="switchTab('operacao')"><i class="ti ti-activity"></i> Operação <span class="pill" id="pill-operacao" style="display:none;background:var(--red)">0</span><span class="pill" id="pill-notif" style="display:none;background:var(--red)" title="O e-mail do sistema precisa de atenção">!</span></button>
       <button class="sb-item" data-view="planilhas" onclick="switchTab('planilhas')"><i class="ti ti-table-import"></i> Planilhas de vagas</button>
@@ -511,6 +512,7 @@ tbody tr:hover{background:var(--glass2)}
             <div class="panel-actions">
               <div class="search-wrap"><i class="ti ti-search"></i><input type="search" id="cf-busca" placeholder="Nome, e-mail, pedido, pagador, transação, valor…" oninput="renderConferencia()"></div>
               <select id="cf-status" onchange="renderConferencia()" style="width:auto"><option value="">Todos os status</option><option value="ativo">aprovado</option><option value="pago">pago</option><option value="pendente">pendente</option><option value="cancelado">cancelado</option></select>
+              <select id="cf-produto" onchange="renderConferencia()" style="width:auto" aria-label="Produto"><option value="">Todos os produtos</option><option value="planos">Planos de envio</option><option value="curso">🎓 Inglês Para a Vida</option></select>
               <a class="btn btn-sm" id="cf-csv" href="/api/admin/conferencia/exportar" target="_blank" rel="noopener"><i class="ti ti-download"></i> CSV</a>
             </div>
           </div>
@@ -695,6 +697,38 @@ tbody tr:hover{background:var(--glass2)}
            tela é que pedia "pendente" e jogava o resto fora. Sem histórico, o
            admin não tinha como responder "esse pedido foi aprovado? por quem?
            quando? por que foi cancelado?" sem abrir o JSON no servidor. -->
+      <!-- 🎓 INGLÊS PARA A VIDA — pagamentos SEPARADOS dos planos de envio (dono, 04/12/2026): receita só do programa de inglês, a fila de pedidos dele
+           (aprovar/cancelar/comprovante), alunos, preços e vagas. Os pedidos do inglês NÃO aparecem na aba Pedidos (planos). -->
+      <div class="view" id="view-ingles">
+        <div class="stat-grid" id="ing-grid">
+          <div class="stat-card green"><div class="ic"><i class="ti ti-cash"></i></div><div class="lbl">Recebido hoje</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
+          <div class="stat-card blue"><div class="ic"><i class="ti ti-calendar-week"></i></div><div class="lbl">Últimos 7 dias</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
+          <div class="stat-card amber"><div class="ic"><i class="ti ti-calendar-month"></i></div><div class="lbl">Últimos 30 dias</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
+          <div class="stat-card green"><div class="ic"><i class="ti ti-sum"></i></div><div class="lbl">Total do Inglês</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
+          <div class="stat-card red"><div class="ic"><i class="ti ti-hourglass"></i></div><div class="lbl">Pedidos na mesa</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
+          <div class="stat-card blue"><div class="ic"><i class="ti ti-school"></i></div><div class="lbl">Vagas de Fundador</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title"><i class="ti ti-credit-card"></i>Pagamentos do Inglês Para a Vida</div>
+            <div class="panel-actions">
+              <select id="ing-status" aria-label="Filtrar por status" onchange="carregarIngles()" style="width:auto;min-width:150px"><option value="pendente">Pendentes</option><option value="ativo">Aprovados</option><option value="cancelado">Cancelados</option><option value="">Todos</option></select>
+              <button class="btn btn-sm" onclick="carregarIngles()"><i class="ti ti-refresh"></i> Atualizar</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div id="ing-count" style="font-size:12.5px;color:var(--t2);margin-bottom:10px"></div>
+            <div class="tbl-wrap"><table><thead><tr><th>Aluno</th><th>Status</th><th>Valor</th><th>Plano</th><th>Pré-check</th><th>Data</th><th>Ações</th></tr></thead>
+              <tbody id="tbl-ingles"><tr><td colspan="7"><div class="spin"></div></td></tr></tbody></table></div>
+            <div class="empty" id="ing-empty" style="display:none"><i class="ti ti-check"></i>Nenhum pagamento do Inglês nesta lista.</div>
+          </div>
+        </div>
+        <div class="panel" id="curso-admin">
+          <div class="panel-head"><h3>🎓 Preços, vagas e alunos</h3></div>
+          <div id="curso-admin-body" style="padding:14px">Carregando…</div>
+        </div>
+      </div>
+
       <div class="view" id="view-pendentes">
         <div class="panel">
           <div class="panel-head">
@@ -750,10 +784,6 @@ tbody tr:hover{background:var(--glass2)}
            morriam com o processo. Fonte: /api/admin/backups, /api/admin/crashes,
            /api/admin/memoria. SEM alertas (ordem do dono). -->
       <div class="view" id="view-sistema">
-        <div class="panel" id="curso-admin">
-          <div class="panel-head"><h3>🎓 Curso de inglês</h3></div>
-          <div id="curso-admin-body" style="padding:14px">Carregando…</div>
-        </div>
         <div class="stat-grid" id="sis-grid">
           <div class="stat-card green"><div class="ic"><i class="ti ti-database"></i></div><div class="lbl">Último backup</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
           <div class="stat-card blue"><div class="ic"><i class="ti ti-archive"></i></div><div class="lbl">Backups guardados</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
@@ -1343,7 +1373,7 @@ function toast(msg,tipo){
 // 🏷️ v218 (reestruturação de Planos, 20/09/2026) — nome público de cada
 // plano no painel admin (mensagens ao cliente, listas, confirmações). Chave
 // interna (vip/vipro/doublepro) nunca muda — só o texto que a pessoa lê.
-var NOME_PLANO_ADM={vip:"Manual",vipro:"Turbo",doublepro:"Máximo",pro:"Pro"};
+var NOME_PLANO_ADM={vip:"Manual",vipro:"Turbo",doublepro:"Máximo",pro:"Pro",curso_fundador:"🎓 Inglês · Fundador",curso_mensal:"🎓 Inglês · Mensal"};
 
 // 🎓 Curso de inglês: preços/vagas editáveis, alunos e liberar/revogar acesso (cortesia — nunca vira receita)
 async function carregarCursoAdmin(){
@@ -1528,6 +1558,7 @@ var TITULOS={
   conferencia:{t:"Conferência",s:"Pedido × caixa × comprovante lido — e as divergências"},
   dre:{t:"DRE &amp; Fechamento",s:"Resultado mês a mês, exportações pro contador e meses congelados"},
   usuarios:{t:"Usuários",s:"Quem é, quando entrou, quanto pagou, o que enviou e se o Gmail e o robô estão vivos"},
+  ingles:{t:"Inglês Para a Vida",s:"Pagamentos, alunos, preços e vagas do programa de inglês — separado dos planos de envio"},
   pendentes:{t:"Pedidos",s:"Pendentes, aprovados e cancelados — com quem aprovou e por quê"},
   operacao:{t:"Robôs & Envios",s:"Quem está online, quem está enviando, quem travou e por quê — com o botão pra consertar"},
   planilhas:{t:"Planilhas de vagas",s:"Coleta e enriquecimento do DOL — 100% manual, clique quando sair temporada nova"},
@@ -1548,6 +1579,7 @@ var TELA_GUIA={
   dre:{oq:"Resultado mês a mês (receita − custos = lucro), com fechamento que congela o mês.",fazer:"Feche o mês depois de conferir e exporte o CSV para o contador.",base:"R$ · caixa por mês (fuso de Brasília)"},
   pagantes:{oq:"Quem pagou, quanto, quando e até quando o plano vale — mais renovações e perdas.",fazer:"Lembre quem vence em breve e chame quem perdeu o plano.",base:"R$ · recebido = caixa · MRR e renovação = PREVISÃO pela tabela de preços"},
   usuarios:{oq:"Todas as contas: plano, Gmail, robô e uso.",fazer:"Abra a ficha de quem tem problema (Gmail caído, robô parado, divergência).",base:"contagens de contas · sem valores em R$"},
+  ingles:{oq:"Pagamentos do programa Inglês Para a Vida, separados dos planos de envio: receita, fila de comprovantes, alunos, preços e vagas.",fazer:"Confira o comprovante e aprove ou cancele; ajuste preços e vagas de Fundador quando precisar.",base:"R$ · mesma régua do livro-caixa, só com o filtro do produto"},
   pendentes:{oq:"Doações/pedidos esperando decisão, com comprovante lido pela IA.",fazer:"Confira valor e comprovante e aprove ou cancele (com motivo).",base:"R$ · valor declarado × valor lido no comprovante"},
   operacao:{oq:"Quem está enviando, quem travou e por quê — o robô de cada cliente.",fazer:"Trate primeiro os robôs com problema; cadastros novos são só informativos.",base:"estado em tempo real · sem valores em R$"},
   planilhas:{oq:"As listas de vagas do DOL que alimentam o site.",fazer:"Publique a planilha nova quando sair a temporada.",base:"vagas · período = temporada da planilha"},
@@ -1675,7 +1707,8 @@ function switchTab(nome){
   toggleSidebar(false);
   if(nome==="planilhas")loadPlanilhas();else _plStop();
   if(nome==="notificacoes")loadNotificacoes();
-  if(nome==="sistema"){carregarSistema();carregarCursoAdmin();}
+  if(nome==="sistema"){carregarSistema();}
+  if(nome==="ingles"){STATE.inglesAberto=true;carregarIngles();carregarCursoAdmin();}else{STATE.inglesAberto=false;}
   if(nome==="reviews")rvCarregar("pending");
   if(nome==="conformidade")confRender();
   // 🩺 v188 LOTE 6: o vigia é lido quando a aba abre (nunca no boot — o
@@ -2077,6 +2110,45 @@ function _pendStatusSel(){
   return el?el.value:"pendente";
 }
 
+// 🎓 INGLÊS PARA A VIDA — pagamentos separados dos planos (mesmas ações de aprovar/cancelar/comprovante da aba Pedidos)
+async function carregarIngles(){
+  var tb=document.getElementById("tbl-ingles");if(!tb)return;
+  var st=(document.getElementById("ing-status")||{}).value;
+  try{
+    var rs=await api("/api/admin/curso/resumo");
+    var vals=document.querySelectorAll("#ing-grid .stat-card");
+    function card(i,v,s){var c=vals[i];if(!c)return;var e=c.querySelector(".val");e.classList.remove("skel");e.textContent=v;c.querySelector(".sub").textContent=s||"";}
+    var rc=rs.receita||{},pd=rs.pedidos||{};
+    card(0,fmtMoney(rc.hoje),"só o Inglês Para a Vida");card(1,fmtMoney(rc.dias7),"");card(2,fmtMoney(rc.dias30),(rc.n30||0)+" pagamento(s)");
+    card(3,fmtMoney(rc.total),"planos de envio: "+fmtMoney((rs.receitaPlanos||{}).total)+" · caixa todo: "+fmtMoney((rs.receitaGlobal||{}).total));
+    card(4,String(pd.pendente||0),(pd.ativo||0)+" aprovado(s) · "+(pd.cancelado||0)+" cancelado(s)");
+    card(5,String(rs.vagasRestantes)+" restantes",String(rs.vagasUsadas)+" ocupadas");
+    var pill=document.getElementById("pill-ingles");if(pill){if(pd.pendente>0){pill.style.display="inline-block";pill.textContent=pd.pendente;}else pill.style.display="none";}
+    var r=await api("/api/pedidos"+(st?("?status="+encodeURIComponent(st)):""));
+    var lista=(r.pedidos||[]).filter(function(x){return x.tipo==="curso";}).sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
+    var cnt=document.getElementById("ing-count");
+    if(cnt)cnt.textContent=lista.length?(lista.length+" pedido(s) · "+fmtMoney(lista.reduce(function(a,x){return a+(parseFloat(x.valorTotal)||0);},0))):"";
+    var empty=document.getElementById("ing-empty");
+    if(!lista.length){tb.innerHTML="";empty.style.display="block";return;}
+    empty.style.display="none";
+    tb.innerHTML=lista.map(function(p){
+      var sts=String(p.status||"pendente"),pc=p.preCheck||null;
+      var pre=(pc&&pc.veredito)?('<span class="badge '+corVeredito(pc.veredito)+'">'+esc(pc.veredito)+'</span>'+(pc.valorLido!=null?'<div class="cell-sub">lido: '+fmtMoney(pc.valorLido)+'</div>':'')):'<span class="badge gray">sem leitura</span>';
+      var ac=(p.comprovante?'<button class="btn btn-sm" onclick="verComprovante(\''+esc(p.id)+'\')"><i class="ti ti-eye"></i> Ver</button>':'<span class="badge gray">sem anexo</span>')
+        +'<button class="btn btn-sm" onclick="detalhesPedido(\''+esc(p.id)+'\')"><i class="ti ti-info-circle"></i> Detalhes</button>';
+      if(sts==="pendente")ac+='<button class="btn btn-sm btn-green" onclick="confirmarAprovarPedido(\''+esc(p.id)+'\')"><i class="ti ti-check"></i> Aprovar</button><button class="btn btn-sm btn-red" onclick="cancelarPedido(\''+esc(p.id)+'\')"><i class="ti ti-x"></i> Cancelar</button>';
+      var nome=p.contaNome||p.userName||"";
+      return '<tr><td><div class="cell-main">'+esc(nome||p.userEmail||"—")+'</div>'+(nome?'<div class="cell-sub">'+esc(p.userEmail||"")+'</div>':'')+'</td>'
+        +'<td>'+_badgeStatusPedido(sts)+'</td><td><div class="cell-main">'+fmtMoney(p.valorTotal)+'</div></td>'
+        +'<td>'+esc(p.plano==="curso_fundador"?"🏅 Aluno Fundador":"📅 Mensal")+'</td><td>'+pre+'</td><td>'+fmtData(p.createdAt)+'</td>'
+        +'<td><div class="row-actions">'+ac+'</div></td></tr>';
+    }).join("");
+  }catch(e){
+    if(e.status===401){mostrarLogin();return;}
+    tb.innerHTML="";toast("Inglês Para a Vida: "+e.message,"err");
+  }
+}
+
 async function carregarPendentes(){
   PEND_LIMIT=60;
   var tbody=document.getElementById("tbl-pendentes");
@@ -2085,14 +2157,17 @@ async function carregarPendentes(){
   var st=_pendStatusSel();
   try{
     var r=await api("/api/pedidos"+(st?("?status="+encodeURIComponent(st)):""));
-    STATE.pendentes=r.pedidos||[];
+    // 🎓 os pagamentos do Inglês Para a Vida têm aba PRÓPRIA — não entram na fila dos planos
+    STATE.pendentesTodos=r.pedidos||[];
+    STATE.pendentes=(r.pedidos||[]).filter(function(pd){return pd.tipo!=="curso";});
     STATE.pendStatus=st;
     renderPendentes(STATE.pendentes);
     var nPend=st==="pendente"?STATE.pendentes.length:null;
     if(nPend===null){
-      try{ var rp=await api("/api/pedidos?status=pendente"); nPend=(rp.pedidos||[]).length; }
+      try{ var rp=await api("/api/pedidos?status=pendente"); nPend=(rp.pedidos||[]).filter(function(pd){return pd.tipo!=="curso";}).length; }
       catch(e2){ nPend=0; }
     }
+    if(STATE.inglesAberto&&typeof carregarIngles==="function")carregarIngles();
     var pill=document.getElementById("pill-pendentes");
     if(nPend>0){
       pill.style.display="inline-block";
@@ -3701,15 +3776,16 @@ async function carregarConferencia(){
 }
 function renderConferencia(){
   if(!DIN.conf)return;
-  var q=(document.getElementById("cf-busca").value||"").trim().toLowerCase(),st=document.getElementById("cf-status").value;
+  var q=(document.getElementById("cf-busca").value||"").trim().toLowerCase(),st=document.getElementById("cf-status").value,prod=document.getElementById("cf-produto").value;
   var rows=(DIN.conf.rows||[]).filter(function(r){
     if(st&&String(r.status||"")!==st)return false;
+    if(prod&&(String(r.plano||"").indexOf("curso_")===0?"curso":"planos")!==prod)return false;
     if(q&&[r.nome,r.email,r.id,r.pedidoId,r.plano,r.comprovantePagador,r.comprovanteTransacao,r.valor,r.codigo].join(" ").toLowerCase().indexOf(q)<0)return false;
     return true;
   });
   var tot=rows.reduce(function(a,x){return a+_dnVal(x.valor);},0);
   document.getElementById("cf-count").textContent=rows.length+" de "+(DIN.conf.rows||[]).length+" · "+fmtMoney(tot);
-  document.getElementById("cf-csv").href="/api/admin/conferencia/exportar?q="+encodeURIComponent(q)+"&status="+encodeURIComponent(st);
+  document.getElementById("cf-csv").href="/api/admin/conferencia/exportar?q="+encodeURIComponent(q)+"&status="+encodeURIComponent(st)+"&produto="+encodeURIComponent(prod);
   var tb=document.getElementById("cf-tbody"),empty=document.getElementById("cf-empty");
   if(!rows.length){tb.innerHTML="";empty.style.display="block";return;}empty.style.display="none";
   tb.innerHTML=rows.map(function(r){

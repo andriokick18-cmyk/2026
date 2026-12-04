@@ -792,12 +792,17 @@ function computeFinanceCanonico(){
 // da v194 (os 2 caminhos de correção morreram com o LOTE 12) e o lançamento
 // cru do caixa ainda não reflete isso, o valor do PEDIDO vence — nunca duas
 // fontes divergentes.
-function computeEntradasJanelas(){
+// 🎓 produto de um lançamento do caixa: "curso" (Inglês Para a Vida) ou "planos" (envio de vagas). Fonte única da separação nas telas do admin.
+function _produtoDoPag(p,pedById){
+  const ped=p&&p.pedidoId?(pedById||{})[p.pedidoId]:null;
+  return ((ped&&ped.tipo==="curso")||String((p&&p.plano)||"").indexOf("curso_")===0)?"curso":"planos";
+}
+function computeEntradasJanelas(produto){
   const now=Date.now(),DAY=86400_000;
   const hojeISO=new Date(now-3*3600_000).toISOString().slice(0,10);
   const _ts=x=>{if(!x)return 0;if(typeof x==="number")return x;const t=Date.parse(x);return isNaN(t)?0:t;};
   const _pedById={};for(const ped of (DB_PEDIDOS||[])){if(ped&&ped.id)_pedById[ped.id]=ped;}
-  const pags=(DB_FINANCEIRO.pagamentos||[]).filter(p=>!_pgNaoEhReceita(p,_pedById));
+  const pags=(DB_FINANCEIRO.pagamentos||[]).filter(p=>!_pgNaoEhReceita(p,_pedById)&&(!produto||_produtoDoPag(p,_pedById)===produto));
   // 🧪 linha separada "Testes (fora do caixa)": entradas de TESTE (não de admin) que ficaram de fora dos totais — transparência, nunca somam
   let testesN=0,testesTotal=0;
   for(const p of (DB_FINANCEIRO.pagamentos||[])){
@@ -11020,6 +11025,16 @@ filtrar();
         const pagos=alunos.filter(a=>a.acessoAte>Date.now()).length;
         return json(res,200,{ok:true,ultimoErroIA:CURSO.ultimoErro(),geminiConfigurado:!!process.env.GEMINI_API_KEY,precos:CURSO.precos(),vagasUsadas:CURSO.vagasFundadorUsadas(),vagasRestantes:CURSO.vagasFundadorRestantes(),alunosComAcesso:pagos,alunos});
       }
+      if(pathname==="/api/admin/curso/resumo"&&req.method==="GET"){
+        // 🎓 pagamentos do Inglês Para a Vida SEPARADOS dos planos — mesma régua de valor/janelas do canônico (13n), só com filtro de produto
+        const cur=computeEntradasJanelas("curso"),pla=computeEntradasJanelas("planos"),glob=computeEntradasJanelas();
+        const peds=(DB_PEDIDOS||[]).filter(x=>x&&x.tipo==="curso"&&!_pedidoNaoEhReceita(x));
+        const cont=st=>peds.filter(x=>x.status===st).length;
+        return json(res,200,{ok:true,receita:{hoje:cur.hoje,dias7:cur.dias7,dias30:cur.dias30,total:cur.total,n30:cur.n30},
+          receitaPlanos:{total:pla.total},receitaGlobal:{total:glob.total},
+          pedidos:{pendente:cont("pendente"),ativo:cont("ativo"),cancelado:cont("cancelado"),total:peds.length},
+          vagasUsadas:CURSO.vagasFundadorUsadas(),vagasRestantes:CURSO.vagasFundadorRestantes()});
+      }
       const d=JSON.parse(await readBody(req));
       if(pathname==="/api/admin/curso"&&req.method==="POST"){
         const n=(v,min,max)=>{const x=Number(v);return Number.isFinite(x)&&x>=min&&x<=max?x:null;};
@@ -12811,6 +12826,7 @@ filtrar();
     let out=rows0;
     if(f.tipo)out=out.filter(r=>r.tipo===f.tipo);
     if(f.status)out=out.filter(r=>String(r.status||"")===f.status);
+    if(f.produto)out=out.filter(r=>(String(r.plano||"").indexOf("curso_")===0?"curso":"planos")===f.produto); // 🎓 pagamentos do Inglês Para a Vida separados dos planos
     const dJ=parseInt(f.janela,10);
     if(dJ>0){const corte=Date.now()-dJ*86400_000;out=out.filter(r=>(r.em||0)>=corte);}
     if(f.q){const s2=String(f.q).toLowerCase().trim();
@@ -12822,8 +12838,8 @@ filtrar();
     const s=getSess(req);if(!s?.user_email)return json(res,401,{error:"Não autenticado."});
     const p=getUser(s.user_email);if(!isAdminVip(p))return json(res,403,{error:"Acesso negado."});
     const {rows,resumo,divergencias}=_confData();
-    const f={q:u.searchParams.get("q")||"",status:u.searchParams.get("status")||"",tipo:u.searchParams.get("tipo")||"",janela:u.searchParams.get("janela")||""};
-    const temFiltro=!!(f.q||f.status||f.tipo||f.janela);
+    const f={q:u.searchParams.get("q")||"",status:u.searchParams.get("status")||"",tipo:u.searchParams.get("tipo")||"",janela:u.searchParams.get("janela")||"",produto:u.searchParams.get("produto")||""};
+    const temFiltro=!!(f.q||f.status||f.tipo||f.janela||f.produto);
     const out=temFiltro?_confFiltrarRows(rows,f):rows;
     return json(res,200,{ok:true,rows:out,resumo,divergencias,
       filtrados:out.length,valorFiltrado:Math.round(out.reduce((s2,r)=>s2+(r.valor||0),0)*100)/100});
@@ -12835,7 +12851,7 @@ filtrar();
     const p=getUser(s.user_email);if(!isAdminVip(p))return json(res,403,{error:"Acesso negado."});
     try{
       const {rows}=_confData();
-      const f={q:u.searchParams.get("q")||"",status:u.searchParams.get("status")||"",tipo:u.searchParams.get("tipo")||"",janela:u.searchParams.get("janela")||""};
+      const f={q:u.searchParams.get("q")||"",status:u.searchParams.get("status")||"",tipo:u.searchParams.get("tipo")||"",janela:u.searchParams.get("janela")||"",produto:u.searchParams.get("produto")||""};
       const out=_confFiltrarRows(rows,f).map(r=>({
         data:r.em?new Date(r.em).toISOString().slice(0,10):"",tipo:r.tipo,id:r.id,
         email:r.email,nome:r.nome,plano:r.plano||"",dias:r.dias??"",valor:r.valor||0,status:r.status||"",

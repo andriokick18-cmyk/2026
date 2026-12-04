@@ -4882,3 +4882,11 @@ Em TODO cenário de situação (`aluno:` em cada cenário de `curso-dados.js`: c
 (o aluno ENTENDE a pergunta) → `👉 Você responde:` + frase CURTA do aluno + `Significa:` + `Pronúncia:` + pedir pra repetir; a conferência do servidor lê o ÚLTIMO
 `Significa:` (a frase do aluno). Cenário novo PRECISA do campo `aluno` (teste varre todos). **Aviso de nível**: aula de nível ACIMA do da conta mostra faixa âmbar (módulo e chat) com atalho
 pra aula do nível — não bloqueia; conta sem teste não recebe aviso.
+
+## 🎓 Admin: pagamentos do Inglês Para a Vida SEPARADOS dos planos (dono, 04/12/2026)
+
+Aba própria no admin (**🎓 Inglês Para a Vida**, logo abaixo de Pedidos Pendentes): cards de receita (hoje/7d/30d/total) SÓ do Inglês, pedidos na mesa, vagas de Fundador;
+fila de pagamentos do Inglês (ver comprovante, detalhes, aprovar, cancelar — as MESMAS ações da aba Pedidos); preços/vagas/alunos/liberar acesso (saiu de Sistema).
+Os pedidos `tipo:"curso"` NÃO aparecem na aba Pedidos (planos) nem no contador dela. **Receita**: `computeEntradasJanelas(produto)` — a MESMA régua 13n com filtro
+`"curso"|"planos"` (`_produtoDoPag`); GET `/api/admin/curso/resumo`; o teste prova curso + planos = caixa todo (delta R$0). Conferência ganhou filtro **Produto** (tela e CSV
+usam o mesmo `produto`). Caixa/DRE/Sócios continuam com o TOTAL (dinheiro real é um só). Cenário novo de produto = passar pelo `_produtoDoPag`, nunca recalcular.
