@@ -4890,3 +4890,9 @@ fila de pagamentos do Inglês (ver comprovante, detalhes, aprovar, cancelar — 
 Os pedidos `tipo:"curso"` NÃO aparecem na aba Pedidos (planos) nem no contador dela. **Receita**: `computeEntradasJanelas(produto)` — a MESMA régua 13n com filtro
 `"curso"|"planos"` (`_produtoDoPag`); GET `/api/admin/curso/resumo`; o teste prova curso + planos = caixa todo (delta R$0). Conferência ganhou filtro **Produto** (tela e CSV
 usam o mesmo `produto`). Caixa/DRE/Sócios continuam com o TOTAL (dinheiro real é um só). Cenário novo de produto = passar pelo `_produtoDoPag`, nunca recalcular.
+
+## 🔎 SEO + GEO (dono, 08/12/2026)
+- `mod-seo-paginas.js` é a FONTE ÚNICA das 10 páginas de conteúdo (/vagas-h2b-para-brasileiros, /como-funciona-o-visto-h2b, /como-encontrar-empregadores-h2b, /lista-randomizada-h2b, /como-se-candidatar-diretamente-as-empresas, /empregos-nos-eua-sem-agencia, /vagas-h2b-2027, /perguntas-frequentes, /sobre, /fontes-e-atualizacao), do robots.txt (libera OAI-SearchBot, Bingbot etc.; mesmos bloqueios de /admin e /api/), do /llms.txt e do sitemap. Página de conteúdo nova entra em `PAGINAS` (nunca rota solta). Ao mudar conteúdo, subir `ATUALIZADO`.
+- REGRA: conteúdo só VERDADEIRO — nunca prometer vaga/visto/emprego, nunca inventar avaliação, depoimento ou número. Fontes oficiais (DOL, USCIS, travel.state.gov). Sem JS/AdSense nessas páginas.
+- Landing refeita: H1 "Vagas H-2B para brasileiros", "Como funciona" logo após os números, FAQ com JSON-LD, links das páginas novas no rodapé. /contato → 301 /contact. Páginas legais ganham OG/Twitter (`_legalMeta`).
+- Só o dono pode: enviar o sitemap no Google Search Console e no Bing Webmaster Tools, e definir o GA_MEASUREMENT_ID real.

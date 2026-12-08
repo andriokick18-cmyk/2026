@@ -157,7 +157,59 @@ function _sendXmlCompressed(req, res, xml, cacheControl){
 }
 // Data em que o conteúdo das páginas públicas mudou DE PROPÓSITO — vira o <lastmod> do sitemap-conteudo.xml.
 // mtime de arquivo não serve (no Render o checkout zera os mtimes a cada deploy). Suba ao editar as páginas.
-const SEO_CONTENT_LASTMOD = "2026-10-15";
+const SEO_CONTENT_LASTMOD = "2026-12-08";
+// 🔎 Páginas de conteúdo SEO/GEO (08/12/2026): fonte única em mod-seo-paginas.js (páginas, llms.txt, robots.txt, JSON-LD, sitemap).
+const SEOP = require("./mod-seo-paginas.js");
+// Metadados das páginas legais/utilitárias inline (títulos descritivos + Open Graph + Twitter + ContactPage) sem reescrever cada template.
+const _LEGAL_SEO = {
+  "/privacidade": "Política de Privacidade do H2BApply — dados e Gmail",
+  "/termos": "Termos de Uso do H2BApply — regras do serviço",
+  "/excluir-conta": "Excluir conta no H2BApply — como apagar seus dados",
+  "/contact": "Contato H2BApply — suporte por WhatsApp e e-mail",
+  "/google-data-usage": "Uso de dados do Google no H2BApply — só envio de e-mails",
+};
+function _legalMeta(html){
+  try{
+    const can=(html.match(/<link rel="canonical" href="https:\/\/h2bapply\.com([^"]*)"/)||[])[1];
+    if(!can||html.includes('property="og:title"'))return html;
+    const novo=_LEGAL_SEO[can];
+    const desc=(html.match(/<meta name="description" content="([^"]*)"/)||[])[1]||"";
+    const titulo=novo||((html.match(/<title>([^<]*)<\/title>/)||[])[1]||"H2BApply");
+    let out=novo?html.replace(/<title>[^<]*<\/title>/,()=>`<title>${novo}</title>`):html;
+    let tags=`\n<meta name="robots" content="index, follow">\n<meta property="og:type" content="website">\n<meta property="og:locale" content="pt_BR">\n<meta property="og:site_name" content="H2BApply">\n<meta property="og:title" content="${titulo}">\n<meta property="og:description" content="${desc}">\n<meta property="og:url" content="https://h2bapply.com${can}">\n<meta property="og:image" content="https://h2bapply.com/og-image.png">\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:title" content="${titulo}">\n<meta name="twitter:description" content="${desc}">\n<meta name="twitter:image" content="https://h2bapply.com/og-image.png">`;
+    if(can==="/contact"){
+      tags+=`\n<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@graph":[SEOP.orgLd(),SEOP.websiteLd(),{"@type":"ContactPage","url":"https://h2bapply.com/contact","name":titulo,"inLanguage":"pt-BR","isPartOf":{"@id":"https://h2bapply.com/#website"},"about":{"@id":"https://h2bapply.com/#organization"}}]}).replace(/</g,"\\u003c")}</script>`;
+    }
+    return out.replace(/(<link rel="canonical"[^>]*>)/,(m)=>m+tags);
+  }catch(e){return html;}
+}
+// 📋 Tabela REAL das listas do H2BApply para /fontes-e-atualizacao: nome, tipo (vagas abertas × participantes de randomização × histórico), nº de registros,
+// quantos têm e-mail de contato e a data da última atualização registrada. Só dado verdadeiro — sem data conhecida, escreve a origem em vez de inventar.
+function _fontesExtra(){
+  const dt=(ms)=>ms?new Date(ms).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"}):null;
+  const linhas=[];let maisRecente=0;
+  const add=(key,nome,visto,tipo,quandoMs,origemTxt)=>{
+    let arr=[];try{arr=getSheet(key)||[];}catch(e){arr=[];}
+    if(!arr.length)return;
+    const comEmail=arr.filter(r=>r&&r.e&&String(r.e).includes("@")).length;
+    if(quandoMs>maisRecente)maisRecente=quandoMs;
+    linhas.push({nome,visto,tipo,total:arr.length,comEmail,quando:dt(quandoMs)||origemTxt});
+  };
+  add("jan2026","Janeiro de 2026","H-2B","Participantes de randomização",0,"Lista oficial do DOL de janeiro de 2026");
+  add("jul2025","Julho de 2025","H-2B","Registro histórico",0,"Lista oficial do DOL de julho de 2025");
+  let h2a=null;try{h2a=PLANILHAS.h2aJanelaInfo();}catch(e){}
+  add("h2a-jun2026","H-2A agrícola","H-2A","Vagas abertas (ofertas do DOL)",(h2a&&h2a.atualizadoEm)||0,"Ofertas públicas do DOL");
+  for(const [k,meta] of Object.entries(DB_SHEETS_META||{})){
+    if(k==="jan2026"||k==="jul2025"||k==="h2a-jun2026"||!meta||meta.published!==true)continue;
+    const visto=String(meta.visaType||"H-2B").toUpperCase().includes("H-2A")?"H-2A":"H-2B";
+    const tipo=meta.historico===true?"Registro histórico":(/^h2[ab]-\d{6}$/.test(k)?"Vagas abertas (ofertas do DOL)":(/^(jan|jul)\d{4}$/.test(k)?"Participantes de randomização":"Lista pública do DOL"));
+    const quando=Math.max(Number(meta.publishedAt)||0,Number(meta.enrichedAt)||0,Number(meta.uploaded)||0);
+    add(k,String(meta.name||k),visto,tipo,quando,"Dados públicos do DOL");
+  }
+  const _dados=maisRecente?new Date(maisRecente-3*3600_000).toISOString().slice(0,10):"";
+  return {linhas,atualizadoEm:(_dados&&_dados>SEOP.ATUALIZADO)?_dados:SEOP.ATUALIZADO}; // a data mostrada é a mais recente entre o texto e os dados
+}
+function _legalSeoWrap(res){const _end=res.end.bind(res);res.end=(chunk,...a)=>_end(typeof chunk==="string"?_legalMeta(chunk):chunk,...a);}
 // ══════════════════════════════════════════════════════════════════════════
 
 // ── Config ────────────────────────────────────────────────
@@ -8019,6 +8071,21 @@ const server=http.createServer(async(req,res)=>{
   }
   // 🎓 página pública do curso de inglês (dono, 03/12/2026): porta de entrada da aba Curso; os preços/vagas vêm de /api/curso/info
   if(pathname==="/curso"||pathname==="/curso.html")return serveHtml("curso.html");
+  // 🔎 Páginas de conteúdo SEO/GEO (mod-seo-paginas.js): HTML gerado da fonte única, comprimido, sem JS/GA/ads (desempenho).
+  if(pathname==="/seo-paginas.css")return sendAsset(req,res,"seo-paginas.css","text/css; charset=utf-8","public, max-age=604800, stale-while-revalidate=86400");
+  if(pathname==="/llms.txt"){
+    const _b=Buffer.from(SEOP.llmsTxt(),"utf8");
+    res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"public, max-age=3600","Content-Length":_b.length});
+    return res.end(req.method==="HEAD"?undefined:_b);
+  }
+  {
+    const _sp=pathname.replace(/^\//,"").replace(/\.html$/,"");
+    const _def=SEOP.POR_SLUG[_sp];
+    if(_def&&(req.method==="GET"||req.method==="HEAD")){
+      const _extra=_def.dinamica?_fontesExtra():null;
+      return sendHtmlCompressed(req,res,SEOP.render(_def,_extra),"public, max-age=1800");
+    }
+  }
   if(pathname==="/h2bapply-funciona"||pathname==="/h2bapply-funciona.html")return serveHtml("h2bapply-funciona.html"); // SEO: página "H2BApply funciona?" (como funciona, confiança, preços, FAQ)
   if(pathname==="/h2b-e-golpe"||pathname==="/h2b-e-golpe.html")return serveHtml("h2b-e-golpe.html"); // SEO/confiança: página "H2B é golpe?" — golpes comuns, regra federal anti-taxa-de-recrutamento, como verificar vaga real
   if(pathname==="/quanto-ganha-h2b"||pathname==="/quanto-ganha-h2b.html")return _servirQuantoGanha(req,res); // SEO: página "quanto ganha quem trabalha H2B/H2A" — médias reais calculadas ao vivo via /api/public-wage-stats
@@ -8115,7 +8182,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(pathname==="/robots.txt"){
     res.writeHead(200,{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"public, max-age=3600"});
-    return res.end("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /admin-reviews\nDisallow: /ad\nAllow: /ads.txt\nAllow: /api/public-wage-stats\nDisallow: /api/\nDisallow: /diagnostico\n\nSitemap: https://h2bapply.com/sitemap.xml\n");
+    return res.end(SEOP.robotsTxt()); // 🤖 libera explicitamente os robôs legítimos de busca/IA (Googlebot, Bingbot, OAI-SearchBot…) — mod-seo-paginas.js
   }
   // 🗺️ v979 (SEO): /sitemap.xml continua sendo a URL de entrada (o dono pode já ter enviado ao Search Console) mas
   // virou ÍNDICE de 2 sitemaps — conteúdo (páginas fixas, estados, categorias) e vagas (só as que passam em
@@ -8135,6 +8202,7 @@ const server=http.createServer(async(req,res)=>{
         {loc:"https://h2bapply.com/vagas-h2b",priority:"0.9",changefreq:"weekly"},
         {loc:"https://h2bapply.com/h2bapply-funciona",priority:"0.8",changefreq:"weekly"},
         {loc:"https://h2bapply.com/curso",priority:"0.8",changefreq:"weekly"},
+        ...SEOP.PAGINAS.map(x=>({loc:`${SEOP.SITE}/${x.slug}`,priority:["sobre","fontes-e-atualizacao"].includes(x.slug)?"0.6":"0.8",changefreq:x.dinamica?"weekly":"monthly"})),
         ...APRENDA_PAGINAS.map(x=>({loc:`https://h2bapply.com/aprenda${x.slug?"/"+x.slug:""}`,priority:x.slug?"0.7":"0.8",changefreq:"monthly"})),
         {loc:"https://h2bapply.com/h2b-e-golpe",priority:"0.8",changefreq:"weekly"},
         {loc:"https://h2bapply.com/quanto-ganha-h2b",priority:"0.8",changefreq:"weekly"},
@@ -8243,6 +8311,7 @@ const server=http.createServer(async(req,res)=>{
 
   // Política de Privacidade
   if(pathname==="/privacidade"||pathname==="/privacy"){
+    _legalSeoWrap(res);
     res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=86400"});
     return res.end(`<!DOCTYPE html>
 <html lang="pt-BR">
@@ -8374,6 +8443,7 @@ const server=http.createServer(async(req,res)=>{
   // existe dentro de /privacidade, mas num link curto e fácil de achar
   // pro revisor do Google, sem precisar ler a política inteira).
   if(pathname==="/google-data-usage"){
+    _legalSeoWrap(res);
     res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=86400"});
     return res.end(`<!DOCTYPE html>
 <html lang="en">
@@ -8467,6 +8537,7 @@ const server=http.createServer(async(req,res)=>{
 
   // Termos de Uso
   if(pathname==="/termos"||pathname==="/terms"){
+    _legalSeoWrap(res);
     res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=86400"});
     return res.end(`<!DOCTYPE html>
 <html lang="pt-BR">
@@ -8625,6 +8696,7 @@ const server=http.createServer(async(req,res)=>{
 
   // Página de Exclusão de Dados — exigida pelo Google OAuth
   if(pathname==="/delete-account"||pathname==="/excluir-conta"){
+    _legalSeoWrap(res);
     res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=3600"});
     return res.end(`<!DOCTYPE html>
 <html lang="pt-BR">
@@ -8737,7 +8809,9 @@ ul li{margin-bottom:6px}
   }
 
   // Página de Contato
-  if(pathname==="/contact"||pathname==="/contato"){
+  if(pathname==="/contato"){res.writeHead(301,{Location:"/contact","Cache-Control":"public, max-age=86400"});return res.end();} // uma URL só (canonical /contact)
+  if(pathname==="/contact"){
+    _legalSeoWrap(res);
     res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=3600"});
     return res.end(`<!DOCTYPE html>
 <html lang="pt-BR">
@@ -9411,6 +9485,7 @@ ul li{margin-bottom:6px}
   }
   // Ícones PWA — serve PNG se existir, senão gera SVG inline como fallback
   const ICON_MAP={
+    "/icon-96.png":"icon-96.png",
     "/icon-192.png":"icon-192.png",
     "/icon-512.png":"icon-512.png",
     "/icon-192-maskable.png":"icon-192-maskable.png",

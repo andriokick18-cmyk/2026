@@ -7720,6 +7720,35 @@ async function drillAdminSettingsLegado() {
       /Allow: \/api\/public-wage-stats\n/.test(_robots978) && /Disallow: \/api\/\n/.test(_robots978) && /Disallow: \/admin\n/.test(_robots978) && /Disallow: \/diagnostico\n/.test(_robots978) && /Sitemap: https:\/\/h2bapply\.com\/sitemap\.xml/.test(_robots978) &&
       _fragA.status === 200 && /noindex/.test(String(_fragA.headers?.["x-robots-tag"] || "")) && _fragT.status === 200 && /noindex/.test(String(_fragT.headers?.["x-robots-tag"] || "")) && (_fragA.body || "").length > 50000,
       JSON.stringify({ aprenda: _fragA.headers?.["x-robots-tag"], tutorial: _fragT.headers?.["x-robots-tag"], tam: (_fragA.body || "").length }));
+    // 🔎 SEO/GEO (08/12/2026): módulo mod-seo-paginas.js = fonte única das 10 páginas de conteúdo, robots, llms.txt.
+    {
+      const _seo = require("./mod-seo-paginas.js");
+      const _rs = [];
+      for (const p of _seo.PAGINAS) _rs.push([p, await req2("GET", "/" + p.slug)]);
+      const _okPag = _rs.every(([p, r]) => {
+        const b = r.body || "";
+        const ld = [...b.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+        let json = false; try { json = ld.length >= 1 && ld.every((m) => JSON.parse(m[1])); } catch (e) {}
+        return r.status === 200 && /<title>[^<]{20,70}<\/title>/.test(b) && b.includes('rel="canonical" href="https://h2bapply.com/' + p.slug + '"') &&
+          /property="og:title"/.test(b) && /name="twitter:card"/.test(b) && (b.match(/<h1[ >]/g) || []).length === 1 && json;
+      });
+      const _titulos = _rs.map(([, r]) => (r.body || "").match(/<title>([^<]*)<\/title>/)?.[1]);
+      const _faqP = (_rs.find(([p]) => p.slug === "perguntas-frequentes")?.[1].body) || "";
+      const _faqLd = _faqP.match(/"@type":"FAQPage"[\s\S]*?<\/script>/)?.[0] || "";
+      const _txt = _rs.map(([, r]) => r.body || "").join(" ");
+      check("🔎 SEO/GEO: as 10 páginas de conteúdo respondem 200 com title, canonical, OG, Twitter, 1 só <h1> e JSON-LD válido — sem título repetido, sem JS, sem promessa de vaga/visto garantido",
+        _okPag && new Set(_titulos).size === _titulos.length && !/<script(?![^>]*ld\+json)[^>]*>/.test(_txt) && !/(?<!não )garantimos (a )?(sua )?(vaga|visto|emprego)/i.test(_txt) && _faqLd.length > 200,
+        JSON.stringify({ ok: _okPag, titulos: _titulos.length }));
+      const _rb = (await req2("GET", "/robots.txt")).body || "", _llm = await req2("GET", "/llms.txt"), _sm = (await req2("GET", "/sitemap-conteudo.xml")).body || "", _ct = await req2("GET", "/contato");
+      check("🤖 GEO: robots.txt libera OAI-SearchBot/Bingbot/Googlebot (GPTBot não é bloqueado) com os MESMOS bloqueios do admin e /api/, /llms.txt existe e avisa que não há garantia, o sitemap lista as páginas novas e /contato → 301 /contact",
+        /User-agent: OAI-SearchBot\n/.test(_rb) && /User-agent: Bingbot\n/.test(_rb) && /User-agent: Googlebot\n/.test(_rb) && !/User-agent: GPTBot\n[^\n]*\nDisallow: \//.test(_rb) && /Disallow: \/admin\n/.test(_rb) &&
+        _llm.status === 200 && /garant/i.test(_llm.body || "") && _seo.PAGINAS.every((p) => _sm.includes("https://h2bapply.com/" + p.slug)) && _ct.status === 301,
+        JSON.stringify({ llm: _llm.status, contato: _ct.status }));
+      const _home = (await req2("GET", "/")).body || "";
+      check("🏠 landing: H1 fala de vagas H-2B para brasileiros, o FAQ visível tem JSON-LD correspondente e o rodapé da home liga as páginas SEO novas (alcance em 1 clique)",
+        /Vagas H-2B para brasileiros/.test(_home) && /id="perguntas-frequentes"/.test(_home) && /"@type":"FAQPage"/.test(_home) && ["/sobre", "/perguntas-frequentes", "/fontes-e-atualizacao", "/lista-randomizada-h2b", "/como-funciona-o-visto-h2b", "/vagas-h2b-para-brasileiros"].every((u) => _home.includes('href="' + u + '"')),
+        "home sem H1/FAQ/links");
+    }
     // 🔎 v980 (SEO — auditoria de 7 lentes): /vagas-h2b virou HUB de verdade (era 302), as páginas de estado/área
     // ganharam dado REAL (empregadores, cargos, visto, vagas H-2A com link) e /quanto-ganha-h2b sai com as tabelas
     // já no HTML. Guardas: hub = sitemap = o que existe (nunca link pra 404), conteúdo mínimo, sem e-mail, texto honesto.
@@ -9329,7 +9358,7 @@ async function drillAdminSettingsLegado() {
       // continua começando no hero, logo depois dele.
       check("♿ v299: landing de index.html ganha <header> (só a navbar desde o v963) e <main> (hero até showcase), fechando antes do <footer>",
         _idxL9.includes('<!-- ── NAVBAR ── -->\n  <header>\n  <nav class="ln-nav">') &&
-        _idxL9.includes('</nav>\n  </header>\n\n  <!-- ── HERO ── -->\n  <main>\n  <!-- v967') && _idxL9.includes('<div class="ln-top">') && _idxL9.indexOf('<div class="ln-top">') < _idxL9.indexOf('<div class="ln-hero">') && _idxL9.indexOf('<div class="ln-hero">') < _idxL9.indexOf('</main>') &&
+        _idxL9.includes('</nav>\n  </header>\n\n  <!-- ── HERO ── -->\n  <main>\n  <!-- v967') && !_idxL9.includes('<div class="ln-top">') && _idxL9.indexOf('<div class="ln-hero">') > _idxL9.indexOf('<main>') && _idxL9.indexOf('<div class="ln-hero">') < _idxL9.indexOf('</main>') &&
         _idxL9.includes('</section>\n  </main>\n\n  <!-- ── FOOTER DA LANDING ── -->\n  <footer class="ln-footer">') &&
         (_idxL9.match(/<main>/g) || []).length === 1,
         "landing continua sem landmarks header/main, ou a tag não fechou certo");
