@@ -5999,6 +5999,44 @@ async function drillAdminSettingsLegado() {
       (await req2("POST", "/api/admin/socios/split", { andrio: -5, diego: 105 })).status === 400,
       JSON.stringify({ split: soc3?.split, dirA: soc3?.socios?.andrio?.direito, lucro: soc3?.lucroDistribuivel }).slice(0, 160));
     await req2("POST", "/api/admin/socios/split", { andrio: 50, diego: 50 });
+    // 🏷️ PROMO dos planos automáticos (08/12/2026): preço = fonte única precoPlano(); datas em BRT; contabilidade só leitura.
+    {
+      const _pr = async (q) => ((await get("/api/planos")).json.precos || []).find((x) => x.plano === q[0] && x.dias === q[1]);
+      const _off = await _pr(["vipro", 30]);
+      const _on = await req2("POST", "/api/admin/promo-auto", { ativa: true, desconto: 50, inicio: "2026-01-01", fim: "2099-01-15", planos: ["vipro", "doublepro"], emBreve: { ativa: true, ate: "2099-01-10", titulo: "Nova lista randomizada Verão 2027" } });
+      const _vp = await _pr(["vipro", 30]), _dp = await _pr(["doublepro", 60]), _vm = await _pr(["vip", 30]);
+      const _pub = (await get("/api/promo")).json?.promo || {};
+      check("🏷️ promo: ligada, Turbo e Máximo saem pela METADE (vipro 30d R$300→150, doublepro 60d R$900→450), o Manual NÃO muda, o preço cheio viaja junto (valorTabela) e /api/promo é público com fim em 15/01 23:59 BRT e card 'em breve'",
+        _off?.valorTotal === 300 && _on.json?.estado?.ativa === true && _vp?.valorTotal === 150 && _vp?.valorTabela === 300 && _vp?.promo === true &&
+        _dp?.valorTotal === 450 && _dp?.valorTabela === 900 && _vm?.valorTotal === 150 && _vm?.promo === false &&
+        _pub.ativa === true && _pub.desconto === 50 && _pub.emBreve?.ate === "2099-01-10",
+        JSON.stringify({ off: _off?.valorTotal, vp: _vp, dp: _dp?.valorTotal, vm: _vm }).slice(0, 220));
+      const _ped = await req2("POST", "/api/pedido", { plano: "doublepro", dias: 30, consentimento: true, userName: "Promo Teste" });
+      const _pedG = await get("/api/pedido/" + _ped.json?.pedidoId);
+      const _ct = (await req2("GET", "/api/admin/promo-auto")).json?.contab;
+      check("🏷️ promo: pedido nasce com o preço PROMO travado (doublepro 30d = R$250), carimbo promo {desconto 50, valorTabela 500}, e a contabilidade IGNORA pedido de admin (nunca infla receita nem desconto)",
+        _pedG.json?.pedido?.valorTotal === 250 && _pedG.json?.pedido?.promo?.desconto === 50 && _pedG.json?.pedido?.promo?.valorTabela === 500 && (_ct?.confirmados?.n === 0) && (_ct?.naMesa?.n === 0),
+        JSON.stringify({ v: _pedG.json?.pedido?.valorTotal, promo: _pedG.json?.pedido?.promo, ct: _ct }).slice(0, 220));
+      await req2("PATCH", "/api/pedido/" + _ped.json?.pedidoId, { status: "cancelado" });
+      await req2("POST", "/api/admin/promo-auto", { inicio: "2098-01-01", fim: "2099-01-15" });
+      const _ag = await _pr(["vipro", 30]), _agSt = (await get("/api/promo")).json?.promo?.status;
+      await req2("POST", "/api/admin/promo-auto", { inicio: "2025-01-01", fim: "2025-02-01" });
+      const _enc = await _pr(["vipro", 30]), _encSt = (await get("/api/promo")).json?.promo?.status;
+      const _badDate = await req2("POST", "/api/admin/promo-auto", { fim: "2020-01-01", inicio: "2021-01-01" });
+      const _badPct = await req2("POST", "/api/admin/promo-auto", { desconto: 95 });
+      await req2("POST", "/api/admin/promo-auto", { ativa: true, inicio: "2026-01-01", fim: "2099-01-15" });
+      const _desl = await req2("POST", "/api/admin/promo-auto", { ativa: false });
+      const _dd = await _pr(["vipro", 30]);
+      check("🏷️ promo: datas mandam — ainda não começou (AGENDADA) e já acabou (ENCERRADA) cobram o preço CHEIO, desligar volta ao cheio na hora, fim antes do início e desconto >90% são 400",
+        _ag?.valorTotal === 300 && _agSt === "agendada" && _enc?.valorTotal === 300 && _encSt === "encerrada" && _dd?.valorTotal === 300 && _desl.json?.estado?.status === "desligada" &&
+        _badDate.status === 400 && _badPct.status === 400,
+        JSON.stringify({ ag: _ag?.valorTotal, agSt: _agSt, enc: _enc?.valorTotal, encSt: _encSt, dd: _dd?.valorTotal, bad: [_badDate.status, _badPct.status] }));
+      // restaura o estado de teste padrão (desligada) e confere a estrutura da divulgação no front
+      const _idxPr = fs.readFileSync(path.join(__dirname, "index.html"), "utf8"), _appPr = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
+      check("🏷️ promo (estrutural): a promoção é divulgada na landing, na Home e em Planos (3 .promo-slot), o front só renderiza o que o servidor manda (/api/promo), o preço cheio aparece riscado e o painel admin tem o card de datas",
+        ["landing", "home", "plans"].every((c) => _idxPr.includes('data-ctx="' + c + '"')) && /fetch\('\/api\/promo'/.test(_appPr) && /line-through/.test(_appPr) && fs.readFileSync(path.join(__dirname, "admin.html"), "utf8").includes("promoSalvar"),
+        "slots/fetch/admin");
+    }
     // 💼 v970: ANULAR entrada pela tela do Livro-caixa = original preservado + par de AJUSTE −
     const _anAdd = await req2("POST", "/api/admin/financeiro", { action: "add_pagamento", pagamento: { valor: 33, email: "anula@test.com", nome: "Anula Teste", nota: "entrada pra anular" } });
     const _anId = _anAdd.json?.pagamento?.id || _anAdd.json?.id || ((await get("/api/admin/financeiro")).json.pagamentos.find((x) => x.email === "anula@test.com") || {}).id;

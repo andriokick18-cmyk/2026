@@ -1287,6 +1287,16 @@ textarea.input,input.input,select.input{background:#f5f7ff;color:#1e1b4b}
 .ln-curso-item{background:rgba(255,255,255,.06);border:1px solid rgba(147,197,253,.3);border-radius:14px;padding:16px;color:rgba(255,255,255,.78);font-size:13.5px;line-height:1.6}
 .ln-curso-item span{display:block;font-size:26px}.ln-curso-item b{display:block;color:#fff;margin:2px 0 4px}
 .ln-curso-precos{margin-top:14px;color:#bfdbfe;font-size:14px;font-weight:700}
+.promo-slot:empty{display:none}
+.promo-slot-landing{max-width:1100px;margin:0 auto;padding:14px 16px 0}
+.promo-card{position:relative;border-radius:16px;padding:14px 16px;margin-bottom:10px;background:linear-gradient(135deg,#1e3a8a,#312e81);color:#fff;border:1.5px solid rgba(147,197,253,.45);box-shadow:0 6px 20px rgba(30,58,138,.28)}
+.promo-hot{background:linear-gradient(135deg,#b91c1c,#ea580c);border-color:rgba(253,224,71,.7);box-shadow:0 6px 22px rgba(234,88,12,.35)}
+.promo-badge{display:inline-block;background:rgba(255,255,255,.2);border-radius:99px;padding:3px 11px;font-size:11px;font-weight:900;letter-spacing:.04em;margin-bottom:6px}
+.promo-t{font-size:18px;font-weight:900;line-height:1.2;margin-bottom:4px}
+.promo-s{font-size:13px;line-height:1.55;opacity:.95}
+.promo-cta{margin-top:10px;min-height:44px;border:none;border-radius:12px;background:#fff;color:#7c2d12;font-family:inherit;font-weight:800;font-size:14px;padding:0 18px;cursor:pointer}
+.promo-cta:focus-visible{outline:3px solid #fde047;outline-offset:2px}
+@media(max-width:600px){.promo-t{font-size:16px}.promo-cta{width:100%}}
 .ln-faq{background:linear-gradient(180deg,#0a1024,#0d1530)}
 .ln-faq-item{background:rgba(255,255,255,.04);border:1.5px solid rgba(255,255,255,.12);border-radius:14px;margin-bottom:10px}
 .ln-faq-item[open]{border-color:rgba(96,165,250,.5);background:rgba(59,130,246,.07)}
@@ -1996,6 +2006,7 @@ html.no-ti .ti-x::before{content:"✕"}html.no-ti .ti-arrow-up-right::before{con
   <!-- ── HERO ── -->
   <main>
   <!-- v967 (dono, 10/10/2026): 1ª dobra = Instagram + UM botão grande no meio. -->
+  <div class="promo-slot promo-slot-landing" data-ctx="landing"></div>
   <div class="ln-hero">
     <div class="ln-hero-inner">
 
@@ -2872,6 +2883,7 @@ html.no-ti .ti-x::before{content:"✕"}html.no-ti .ti-arrow-up-right::before{con
       <!-- ══ HOME ══ -->
       <div class="view gone" id="v-home">
         <div class="home-view">
+          <div class="promo-slot" data-ctx="home" style="padding:14px 14px 0"></div>
 
           <!-- ══ HERO — banner fotográfico real (Estátua da Liberdade + skyline de NY) ══ -->
           <div style="padding:16px 14px 0">
@@ -3808,6 +3820,7 @@ html.no-ti .ti-x::before{content:"✕"}html.no-ti .ti-arrow-up-right::before{con
 
       <!-- ══ PLANS ══ -->
       <div class="view gone" id="v-plans"><div class="view-scroll" style="padding-bottom:80px">
+        <div class="promo-slot" data-ctx="plans" style="margin-bottom:12px"></div>
         <style>
         /* v962 — seletor de período (15/30/60) como grupo de rádio acessível
            (segmented control), nunca toggle; alvo ≥44px, foco visível. */

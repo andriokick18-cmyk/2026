@@ -790,6 +790,31 @@ tbody tr:hover{background:var(--glass2)}
           <div class="stat-card amber"><div class="ic"><i class="ti ti-device-sd-card"></i></div><div class="lbl">Disco livre</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
           <div class="stat-card red"><div class="ic"><i class="ti ti-bug"></i></div><div class="lbl">Erros graves (histórico)</div><div class="val skel">&nbsp;</div><div class="sub"></div></div>
         </div>
+        <div class="panel" id="promo-panel">
+          <div class="panel-head">
+            <div class="panel-title"><i class="ti ti-flame"></i>Promoção dos planos automáticos</div>
+            <div class="panel-actions"><button class="btn btn-sm" onclick="promoCarregar()"><i class="ti ti-refresh"></i> Atualizar</button></div>
+          </div>
+          <div class="panel-body" style="font-size:13px">
+            <div id="promo-estado" style="margin-bottom:10px"><div class="spin"></div></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:10px">
+              <label>Desconto (%)<input id="promo-desc" type="number" min="0" max="90" step="1" style="width:100%"></label>
+              <label>Início (dia)<input id="promo-ini" type="date" style="width:100%"></label>
+              <label>Fim (dia, inclusive)<input id="promo-fim" type="date" style="width:100%"></label>
+              <label>"Em breve" até<input id="promo-eb-ate" type="date" style="width:100%"></label>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px">
+              <label><input type="checkbox" id="promo-on"> Promoção ligada</label>
+              <label><input type="checkbox" id="promo-pl-vipro"> Turbo (vipro)</label>
+              <label><input type="checkbox" id="promo-pl-doublepro"> Máximo (doublepro)</label>
+              <label><input type="checkbox" id="promo-pl-vip"> Manual (vip)</label>
+              <label><input type="checkbox" id="promo-eb-on"> Card "em breve" ligado</label>
+            </div>
+            <label style="display:block;margin-bottom:10px">Texto do card "em breve"<input id="promo-eb-tit" type="text" maxlength="90" style="width:100%"></label>
+            <button class="btn btn-primary" onclick="promoSalvar()"><i class="ti ti-device-floppy"></i> Salvar promoção</button>
+            <div id="promo-contab" style="margin-top:14px"></div>
+          </div>
+        </div>
         <div class="panel">
           <div class="panel-head">
             <div class="panel-title"><i class="ti ti-database"></i>Backups</div>
@@ -3993,7 +4018,34 @@ async function adsSalvar(){
   }catch(e){toast("Erro ao salvar","r");}
 }
 
+// 🏷️ Promoção dos planos automáticos — datas/%/planos e contabilidade (GET/POST /api/admin/promo-auto)
+async function promoCarregar(){
+  try{
+    var d=await api("/api/admin/promo-auto"),c=d.config||{},e=d.estado||{},ct=d.contab||{},cf=ct.confirmados||{},mesa=ct.naMesa||{};
+    var rot={ativa:"🟢 ATIVA agora",agendada:"🟡 AGENDADA (ainda não começou)",encerrada:"⚫ ENCERRADA (já passou do fim)",desligada:"⚪ DESLIGADA"}[e.status]||e.status;
+    document.getElementById("promo-estado").innerHTML="<b>"+rot+"</b> · "+c.desconto+"% nos planos: "+(c.planos||[]).join(", ")+" · de "+c.inicio+" até "+c.fim+" (horário de Brasília). A tela e o checkout leem esta configuração; o preço fica travado no pedido.";
+    document.getElementById("promo-desc").value=c.desconto;
+    document.getElementById("promo-ini").value=c.inicio;
+    document.getElementById("promo-fim").value=c.fim;
+    document.getElementById("promo-on").checked=!!c.ativa;
+    ["vip","vipro","doublepro"].forEach(function(p){document.getElementById("promo-pl-"+p).checked=(c.planos||[]).indexOf(p)>=0;});
+    var eb=c.emBreve||{};
+    document.getElementById("promo-eb-on").checked=!!eb.ativa;
+    document.getElementById("promo-eb-ate").value=eb.ate||"";
+    document.getElementById("promo-eb-tit").value=eb.titulo||"";
+    var m=function(v){return "R$ "+Number(v||0).toFixed(2).replace(".",",");};
+    var pp=Object.keys(ct.porPlano||{}).map(function(k){var x=ct.porPlano[k];return k+": "+x.n+" pedido(s) · "+m(x.receita);}).join(" · ")||"nenhum ainda";
+    document.getElementById("promo-contab").innerHTML="<b>🧾 Contabilidade da promoção</b><br>Confirmados: <b>"+(cf.n||0)+"</b> pedido(s) · receita real cobrada <b>"+m(cf.receita)+"</b> (já está no caixa) · preço cheio seria "+m(cf.valorTabela)+" · <b>desconto concedido "+m(cf.descontoConcedido)+"</b> (métrica, não é lançamento)<br>Na mesa: "+(mesa.n||0)+" pedido(s) · "+m(mesa.valor)+" · cancelados/expirados: "+(ct.cancelados||0)+"<br><span style='color:var(--t3)'>Por plano — "+pp+"</span>";
+  }catch(err){document.getElementById("promo-estado").textContent="Erro: "+err.message;}
+}
+async function promoSalvar(){
+  var planos=["vip","vipro","doublepro"].filter(function(p){return document.getElementById("promo-pl-"+p).checked;});
+  var b={ativa:document.getElementById("promo-on").checked,desconto:parseFloat(document.getElementById("promo-desc").value),inicio:document.getElementById("promo-ini").value,fim:document.getElementById("promo-fim").value,planos:planos,
+    emBreve:{ativa:document.getElementById("promo-eb-on").checked,ate:document.getElementById("promo-eb-ate").value,titulo:document.getElementById("promo-eb-tit").value}};
+  try{await api("/api/admin/promo-auto",{method:"POST",body:b});toast("Promoção salva ✓","g");promoCarregar();}catch(err){toast(err.message,"r");}
+}
 async function carregarSistema(){
+  promoCarregar();
   adsCarregar();
   try{
     var b=await api("/api/admin/backups");SIS.bk=b;

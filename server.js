@@ -742,6 +742,94 @@ function _vipSnapshot(u){
 // igualdade pra tabela nunca sair do alinhamento se um preço de 30d mudar.
 const PLANO_PRECO_TAB={vip:{15:75,30:150,60:270},vipro:{15:150,30:300,60:540},doublepro:{15:250,30:500,60:900}};
 
+// 🏷️ PROMOÇÃO DOS PLANOS AUTOMÁTICOS (dono, 08/12/2026 — "todos os modos
+// automáticos pela metade do preço, até 15 de janeiro"). FONTE ÚNICA do preço
+// cobrado: `precoPlano()` — /api/planos, /api/pedido e a contabilidade leem
+// DAQUI, nunca a tabela crua. A tabela (PLANO_PRECO_TAB) continua sendo o
+// preço CHEIO; a promoção é uma camada com datas (início/fim em horário de
+// Brasília), editável e desligável no painel (DB_ADMIN_SETTINGS.promoAuto).
+// Vale pra planos com envio automático (vipro, doublepro); o Manual (vip) e o
+// curso ficam fora. O preço é TRAVADO na criação do pedido (pedido.promo
+// carrega valorTabela + desconto): pedido feito dentro da janela e aprovado
+// depois do fim continua valendo o valor que a pessoa pagou. Contabilidade: o
+// caixa entra com o valor REAL cobrado; o "desconto concedido" é só métrica
+// (dono-resumo.promo) — nunca lançado como entrada nem como gasto.
+const PROMO_AUTO_PADRAO={
+  // No npm test (TEST_LOGIN_TOKEN, nunca definido em produção) a promo nasce
+  // DESLIGADA: centenas de fixtures antigas assumem o preço cheio. Os checks da
+  // própria promo a ligam via painel admin e restauram no fim.
+  ativa:!process.env.TEST_LOGIN_TOKEN,id:"auto50-jan2027",desconto:50,planos:["vipro","doublepro"],
+  inicio:"2026-12-08",fim:"2027-01-15",
+  emBreve:{ativa:true,titulo:"Nova lista randomizada Verão 2027",ate:"2027-01-10"}
+};
+function _promoCfg(){
+  const c=(DB_ADMIN_SETTINGS&&DB_ADMIN_SETTINGS.promoAuto)||{};
+  const eb=Object.assign({},PROMO_AUTO_PADRAO.emBreve,c.emBreve||{});
+  const planos=Array.isArray(c.planos)?c.planos.filter(x=>["vip","vipro","doublepro"].includes(x)):PROMO_AUTO_PADRAO.planos;
+  return Object.assign({},PROMO_AUTO_PADRAO,c,{planos,emBreve:eb});
+}
+// "YYYY-MM-DD" → ms em horário de Brasília (início = 00:00, fim = 23:59:59)
+function _brtDia(str,fimDoDia){
+  const t=Date.parse(String(str||"")+(fimDoDia?"T23:59:59.999-03:00":"T00:00:00-03:00"));
+  return Number.isFinite(t)?t:null;
+}
+function promoAutoEstado(agora){
+  agora=agora||Date.now();
+  const c=_promoCfg(),ini=_brtDia(c.inicio,false),fim=_brtDia(c.fim,true);
+  let status="ativa";
+  if(!c.ativa)status="desligada";
+  else if(ini==null||fim==null)status="desligada";
+  else if(agora<ini)status="agendada";
+  else if(agora>fim)status="encerrada";
+  const eb=c.emBreve||{},ebAte=_brtDia(eb.ate,true);
+  // o card "em breve" some sozinho 5 dias depois da data prevista
+  const emBreveVisivel=!!(eb.ativa&&ebAte!=null&&agora<=ebAte+5*86400_000);
+  return {cfg:c,status,ativa:status==="ativa",iniMs:ini,fimMs:fim,
+    emBreve:{visivel:emBreveVisivel,titulo:String(eb.titulo||""),ate:eb.ate,ateMs:ebAte}};
+}
+// Preço COBRADO de um plano/período agora (null se a combinação não existe).
+function precoPlano(planoKey,dias,agora){
+  const tab=(PLANO_PRECO_TAB[planoKey]||{})[dias];
+  if(tab==null)return null;
+  const st=promoAutoEstado(agora);
+  if(st.ativa&&st.cfg.desconto>0&&st.cfg.planos.includes(planoKey)){
+    return {valorTabela:tab,valor:Math.round(tab*(100-st.cfg.desconto))/100,promo:true,promoId:st.cfg.id,desconto:st.cfg.desconto};
+  }
+  return {valorTabela:tab,valor:tab,promo:false,promoId:null,desconto:0};
+}
+// O que a tela pública (landing, home, planos) precisa saber — sem segredo.
+function _promoPublico(){
+  const st=promoAutoEstado();
+  return {
+    status:st.status,ativa:st.ativa,desconto:st.cfg.desconto,planos:st.cfg.planos,
+    inicio:st.cfg.inicio,fim:st.cfg.fim,iniMs:st.iniMs,fimMs:st.fimMs,
+    emBreve:st.emBreve.visivel?{titulo:st.emBreve.titulo,ate:st.emBreve.ate,ateMs:st.emBreve.ateMs}:null
+  };
+}
+// 🧾 Contabilidade da promo (fonte única do painel): só leitura do que os
+// pedidos carimbaram. Receita = valor REAL cobrado (já é o que entra no caixa);
+// desconto concedido = quanto o preço cheio teria rendido a mais — métrica,
+// nunca lançamento. Pedido de admin (teste/regularização) não conta.
+function _promoContab(){
+  const out={confirmados:{n:0,receita:0,descontoConcedido:0,valorTabela:0},naMesa:{n:0,valor:0},cancelados:0,porPlano:{}};
+  for(const p of (DB_PEDIDOS||[])){
+    if(!p||!p.promo)continue;
+    const u=DB_USERS[p.userEmail];
+    if(u&&isAdminVip(u))continue;
+    const st=String(p.status||"").toLowerCase(),v=Number(p.valorTotal)||0,tab=Number(p.promo.valorTabela)||v;
+    if(st==="pago"||st==="ativo"){
+      out.confirmados.n++;out.confirmados.receita+=v;out.confirmados.valorTabela+=tab;out.confirmados.descontoConcedido+=Math.max(0,tab-v);
+      const k=out.porPlano[p.plano]=out.porPlano[p.plano]||{n:0,receita:0,descontoConcedido:0};
+      k.n++;k.receita+=v;k.descontoConcedido+=Math.max(0,tab-v);
+    }else if(st==="pendente"){out.naMesa.n++;out.naMesa.valor+=v;}
+    else if(st==="cancelado"||st==="expirado")out.cancelados++;
+  }
+  const r2=x=>Math.round(x*100)/100;
+  out.confirmados.receita=r2(out.confirmados.receita);out.confirmados.valorTabela=r2(out.confirmados.valorTabela);out.confirmados.descontoConcedido=r2(out.confirmados.descontoConcedido);out.naMesa.valor=r2(out.naMesa.valor);
+  for(const k of Object.values(out.porPlano)){k.receita=r2(k.receita);k.descontoConcedido=r2(k.descontoConcedido);}
+  return out;
+}
+
 // 🚧 INTERRUPTOR DE EMERGÊNCIA — compra nova (dono, 19/09/2026, ATUALIZADO no
 // mesmo dia: "h2bapply.com agora aponta pra este ambiente DE VERDADE"). Nasceu
 // como bloqueio enquanto este ambiente ainda NÃO era o domínio oficial — essa
@@ -11973,6 +12061,44 @@ filtrar();
     return json(res,200,{ok:true,adminSettings:p.adminSettings||{}});
   }
 
+  // 🏷️ Promo pública (landing/home/planos) — sem sessão, sem dado sensível.
+  if(pathname==="/api/promo"&&req.method==="GET"){
+    res.setHeader("Cache-Control","public, max-age=60");
+    return json(res,200,{ok:true,promo:_promoPublico()});
+  }
+  // 🏷️ Admin: ver/editar a promo (datas, % e planos) + a contabilidade dela.
+  if(pathname==="/api/admin/promo-auto"&&(req.method==="GET"||req.method==="POST")){
+    const s=getSess(req);const adm=s?.user_email?getUser(s.user_email):null;
+    if(!(adm?.isAdmin||isAdminEmail(_sessAdminEmail(s))))return json(res,403,{error:"Só admin."});
+    try{
+      if(req.method==="POST"){
+        const d=JSON.parse(await readBody(req));
+        const cur=_promoCfg(),antes=JSON.parse(JSON.stringify(DB_ADMIN_SETTINGS.promoAuto||{}));
+        const dia=x=>/^\d{4}-\d{2}-\d{2}$/.test(String(x||""))&&_brtDia(x,false)!=null;
+        const next={...cur};
+        if(d.ativa!==undefined)next.ativa=!!d.ativa;
+        if(d.desconto!==undefined){const n=parseFloat(d.desconto);if(!(n>=0&&n<=90))return json(res,400,{error:"Desconto precisa estar entre 0 e 90%."});next.desconto=Math.round(n*100)/100;}
+        if(d.inicio!==undefined){if(!dia(d.inicio))return json(res,400,{error:"Data de início inválida (use AAAA-MM-DD)."});next.inicio=d.inicio;}
+        if(d.fim!==undefined){if(!dia(d.fim))return json(res,400,{error:"Data de fim inválida (use AAAA-MM-DD)."});next.fim=d.fim;}
+        if(_brtDia(next.fim,true)<_brtDia(next.inicio,false))return json(res,400,{error:"O fim da promoção não pode ser antes do início."});
+        if(Array.isArray(d.planos)){const pl=d.planos.filter(x=>["vip","vipro","doublepro"].includes(x));if(!pl.length)return json(res,400,{error:"Escolha pelo menos um plano."});next.planos=pl;}
+        if(d.emBreve&&typeof d.emBreve==="object"){
+          const e={...cur.emBreve};
+          if(d.emBreve.ativa!==undefined)e.ativa=!!d.emBreve.ativa;
+          if(d.emBreve.titulo!==undefined)e.titulo=String(d.emBreve.titulo).slice(0,90);
+          if(d.emBreve.ate!==undefined){if(!dia(d.emBreve.ate))return json(res,400,{error:"Data do 'em breve' inválida (use AAAA-MM-DD)."});e.ate=d.emBreve.ate;}
+          next.emBreve=e;
+        }
+        DB_ADMIN_SETTINGS.promoAuto={ativa:next.ativa,id:next.id,desconto:next.desconto,planos:next.planos,inicio:next.inicio,fim:next.fim,emBreve:next.emBreve};
+        persist(ADMIN_SETTINGS_FILE,DB_ADMIN_SETTINGS);
+        logAdminAction(s.user_email,"promo_auto","(config)",antes,DB_ADMIN_SETTINGS.promoAuto,`Promo automática → ${next.ativa?"ligada":"desligada"} · ${next.desconto}% · ${next.inicio} a ${next.fim}`);
+      }
+      const st=promoAutoEstado();
+      return json(res,200,{ok:true,config:st.cfg,estado:_promoPublico(),contab:_promoContab(),
+        tabela:Object.fromEntries(Object.entries(PLANO_PRECO_TAB).map(([pl,c])=>[pl,Object.fromEntries(Object.keys(c).map(dk=>{const pr=precoPlano(pl,parseInt(dk,10));return [dk,{cheio:pr.valorTabela,cobrado:pr.valor}];}))]))});
+    }catch(e){return json(res,500,{error:e.message});}
+  }
+
   // GET /api/planos — fonte única e PÚBLICA dos planos: preço oficial em R$
   // (PLANO_PRECO_TAB) e limites manual/auto por plano (PLAN_LIMITS_NEW). A
   // tela de compra NUNCA hardcoda esses números — deriva sempre daqui (regra
@@ -11984,7 +12110,8 @@ filtrar();
     const tabela=[];
     for(const[pl,combos]of Object.entries(PLANO_PRECO_TAB))
       for(const dk of Object.keys(combos))
-        tabela.push({plano:pl,dias:parseInt(dk,10),valorTotal:combos[dk]});
+        {const pr=precoPlano(pl,parseInt(dk,10));
+          tabela.push({plano:pl,dias:parseInt(dk,10),valorTotal:pr.valor,valorTabela:pr.valorTabela,promo:pr.promo});}
     let medianaAprovacaoHoras=null;
     try{
       const hs=(DB_PEDIDOS||[]).filter(pp=>pp&&pp.ativadoEm&&pp.createdAt)
@@ -11992,7 +12119,7 @@ filtrar();
         .map(pp=>(pp.ativadoEm-pp.createdAt)/3600000).filter(h=>h>0&&h<24*14).sort((a,b)=>a-b);
       if(hs.length>=3)medianaAprovacaoHoras=Math.round(hs[Math.floor(hs.length/2)]*10)/10;
     }catch(e){}
-    return json(res,200,{ok:true,precos:tabela,limites:PLAN_LIMITS_NEW,medianaAprovacaoHoras});
+    return json(res,200,{ok:true,precos:tabela,limites:PLAN_LIMITS_NEW,medianaAprovacaoHoras,promo:_promoPublico()});
   }
 
   // 🚀 v240c: sobe o comprovante (arquivo cru, streamado) ANTES de criar o
@@ -12123,7 +12250,7 @@ filtrar();
       }
       // 🎓 Curso de inglês: mesmo pedido/PIX/comprovante dos planos, outro produto. Preço SEMPRE do servidor (CURSO.precos()).
       const _cursoPlano=CURSO.PLANOS_CURSO[String(d.plano||"").toLowerCase()]||null; // "fundador" | "mensal" | null
-      let valorOficial=null;
+      let valorOficial=null,_precoPed=null;
       if(_cursoPlano){
         const _pc=CURSO.precos();
         valorOficial=_cursoPlano==="fundador"?_pc.fundadorBRL:_pc.mensalBRL;
@@ -12131,7 +12258,8 @@ filtrar();
           return json(res,409,{error:"As vagas de Aluno Fundador acabaram. Você ainda pode assinar o plano mensal do curso.",vagasEsgotadas:true});
         }
       }else if(planoKey&&(PLANO_PRECO_TAB[planoKey]||{})[diasReq]!=null){
-        valorOficial=PLANO_PRECO_TAB[planoKey][diasReq];
+        _precoPed=precoPlano(planoKey,diasReq);
+        valorOficial=_precoPed.valor;
       }else if(!_isAdminCaller){
         return json(res,400,{error:"Plano ou período inválido. Escolha um dos planos e prazos exibidos na tela."});
       }
@@ -12238,6 +12366,10 @@ filtrar();
         // desconto)") — e o valor cobrado é sempre o da tabela oficial. Se um
         // dia existir desconto de verdade, nasce com UI e trilha próprias.
         desconto:0,
+        // 🏷️ Promo automática (08/12/2026): preço travado na criação, com a
+        // trilha do que foi concedido. Admin que digitou valor à mão (fora da
+        // tabela) não carrega selo de promo.
+        ...((_precoPed&&_precoPed.promo&&!_valorForaTabela&&valorOficial===_precoPed.valor)?{promo:{id:_precoPed.promoId,desconto:_precoPed.desconto,valorTabela:_precoPed.valorTabela}}:{}),
         // Trilha de consentimento informado — carimba o que a pessoa
         // confirmou entender no momento da compra (auditável depois).
         consentimento:_isAdminCaller?null:{em:Date.now(),versaoTermos:"2026-09b"},
@@ -14789,7 +14921,8 @@ const job={active:true,startedAt:Date.now(),queue,originalCount:queue.length,fil
         pendentes:{qtd:pend.length,valor:pendValor},
         // 👥 UMA definição: "pagantes ativos" = com plano pago valendo hoje; "já pagaram" = quem pagou alguma vez (mesma conta da aba Pagantes)
         pagantes:_pgRes.ativos,pagantesJaPagaram:_pgRes.totalPagantes,vencendo7d:vencendo.slice(0,8),vencendoQtd:vencendo.length,
-        novos:{hoje:novosHoje,dias7:novos7,total:totalUsers}});
+        novos:{hoje:novosHoje,dias7:novos7,total:totalUsers},
+        promo:{estado:_promoPublico(),contab:_promoContab()}});
     }
     // ── Admin: PAGANTES — visão única "quem pagou + dias de VIP" (calculada no servidor = fonte única) ──
 // 👥 UMA definição de "pagante" pra TODAS as telas (14/11/2026: Resumo dizia 8, a aba Pagantes dizia 11): esta função é a fonte; a rota

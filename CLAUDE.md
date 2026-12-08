@@ -4896,3 +4896,11 @@ usam o mesmo `produto`). Caixa/DRE/Sócios continuam com o TOTAL (dinheiro real 
 - REGRA: conteúdo só VERDADEIRO — nunca prometer vaga/visto/emprego, nunca inventar avaliação, depoimento ou número. Fontes oficiais (DOL, USCIS, travel.state.gov). Sem JS/AdSense nessas páginas.
 - Landing refeita: H1 "Vagas H-2B para brasileiros", "Como funciona" logo após os números, FAQ com JSON-LD, links das páginas novas no rodapé. /contato → 301 /contact. Páginas legais ganham OG/Twitter (`_legalMeta`).
 - Só o dono pode: enviar o sitemap no Google Search Console e no Bing Webmaster Tools, e definir o GA_MEASUREMENT_ID real.
+
+## 🏷️ PROMO DOS PLANOS AUTOMÁTICOS (dono, 08/12/2026)
+- "Todos os modos automáticos pela metade do preço até 15 de janeiro": Turbo (vipro) e Máximo (doublepro) a 50% de 08/12/2026 a 15/01/2027 (horário de Brasília). O Manual (vip) e o curso ficam fora.
+- FONTE ÚNICA do preço cobrado: `precoPlano()` (server.js, ao lado de PLANO_PRECO_TAB, que continua sendo o preço CHEIO). /api/planos, /api/pedido e a contabilidade leem dali — nunca a tabela crua. Config em `DB_ADMIN_SETTINGS.promoAuto` (ativa, desconto, planos, inicio, fim, emBreve), editável no painel (Configurações → "Promoção dos planos automáticos", POST /api/admin/promo-auto, com trilha logAdminAction). Estados: agendada/ativa/encerrada/desligada, decididos pelas datas.
+- Preço TRAVADO no pedido (`pedido.promo {id,desconto,valorTabela}`): aprovar depois do fim da promo continua valendo o que a pessoa pagou. Caixa entra com o valor REAL cobrado; "desconto concedido" é só métrica (`_promoContab()` → dono-resumo.promo e painel), NUNCA lançamento. Pedido de admin não conta.
+- Divulgação: GET /api/promo (público) alimenta os `.promo-slot` da landing, Home e Planos (card de promoção + preço cheio riscado nos planos). Card "🎲 Em breve — Nova lista randomizada Verão 2027, previsão até 10/01/2027" (config `emBreve`, some sozinho 5 dias depois da data). Texto sem prometer vaga.
+- No `npm test` a promo nasce DESLIGADA (TEST_LOGIN_TOKEN) pra não quebrar fixtures de preço cheio; os checks da promo a ligam e restauram.
+- Push em massa da promo NÃO foi feito (regra 10: sem alerta genérico de anúncio) — só com ordem expressa do dono.

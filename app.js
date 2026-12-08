@@ -160,6 +160,7 @@ addEventListener("DOMContentLoaded",async()=>{
     window._pendingGmailConnected=_gmailConnected;
     window._pendingAutoRetomado=_autoRetomado;
   }
+  try{promoLoad();}catch(e){}
   await checkStatus();
   setInterval(function(){fetch("/api/warmup",{credentials:"include"}).catch(function(){});},4*60*1000);
 });
@@ -8685,6 +8686,51 @@ window._diasEscolhido = window._diasEscolhido || null;
 // vez que a aba Planos abre. Falha de rede nunca deixa a tela quebrada em
 // silêncio — mostra um card com "tentar de novo" (mesmo padrão dos outros
 // loads do app).
+// 🏷️ PROMOÇÃO (dono, 08/12/2026): quem decide se a promo está ativa, o %, os
+// planos e as datas é SEMPRE o servidor (GET /api/promo). O front só desenha
+// os avisos nos lugares marcados com .promo-slot (landing, Home e Planos) e
+// o "em breve" da lista nova. Falha de rede = nenhum aviso (nunca quebra a tela).
+let _promoData=null;
+async function promoLoad(){
+  try{
+    const r=await fetch('/api/promo',{credentials:'include'});
+    const d=await r.json();
+    _promoData=(d&&d.ok)?d.promo:null;
+  }catch(e){_promoData=null;}
+  promoRender();
+}
+function _promoDia(ms){return new Date(ms).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});}
+function _promoDiasAte(ms){return Math.max(0,Math.ceil((ms-Date.now())/86400000));}
+function _promoHtml(ctx){
+  const p=_promoData;if(!p)return '';
+  const logado=!!(typeof U!=='undefined'&&U&&U.email);
+  const cta=ctx==='plans'?'':`<button type="button" class="promo-cta" onclick="${logado?"sv('plans')":"openAuthGate('login','login')"}">${logado?'Ver os planos em promoção':'Entrar e aproveitar'} <i class="ti ti-arrow-right"></i></button>`;
+  let h='';
+  if(p.ativa&&p.fimMs){
+    const dias=_promoDiasAte(p.fimMs);
+    const quando=dias<=1?'termina hoje':dias<=7?`faltam só ${dias} dias`:`faltam ${dias} dias`;
+    h+=`<div class="promo-card promo-hot" role="region" aria-label="Promoção dos planos automáticos">
+      <div class="promo-badge">🔥 PROMOÇÃO · ${p.desconto}% OFF</div>
+      <div class="promo-t">Envio automático pela METADE do preço</div>
+      <div class="promo-s">Planos Turbo e Máximo com ${p.desconto}% de desconto até ${_promoDia(p.fimMs)} (${quando}). O robô envia suas candidaturas sozinho, no seu Gmail.</div>
+      ${cta}</div>`;
+  }else if(p.status==='agendada'&&p.iniMs){
+    h+=`<div class="promo-card" role="region" aria-label="Promoção em breve"><div class="promo-badge">⏳ EM BREVE</div>
+      <div class="promo-t">Promoção nos planos automáticos começa em ${_promoDia(p.iniMs)}</div>
+      <div class="promo-s">${p.desconto}% de desconto nos planos Turbo e Máximo até ${_promoDia(p.fimMs)}.</div></div>`;
+  }
+  if(p.emBreve&&ctx!=='plans'){
+    h+=`<div class="promo-card promo-soon" role="region" aria-label="Em breve">
+      <div class="promo-badge">🎲 EM BREVE</div>
+      <div class="promo-t">${esc(p.emBreve.titulo)}</div>
+      <div class="promo-s">Previsão: até ${_promoDia(p.emBreve.ateMs)}. Avisaremos aqui assim que a lista estiver disponível. A lista é divulgada pelo governo dos EUA, e entrar nela não garante vaga.</div></div>`;
+  }
+  return h;
+}
+function promoRender(){
+  document.querySelectorAll('.promo-slot').forEach(el=>{el.innerHTML=_promoHtml(el.dataset.ctx||'');});
+}
+
 async function loadPlanos(){
   // 🚧 Migração de domínio: enquanto U.newPurchasesBlocked (vindo do
   // /api/status — nunca decidido no front), a tela mostra só o banner
@@ -8726,6 +8772,7 @@ async function loadPlanos(){
     return;
   }
   window._planosData=d;
+  if(d.promo){_promoData=d.promo;promoRender();}
   _renderPlanosUI(d);
   _planStep1Sync();
 }
@@ -8834,6 +8881,7 @@ function _renderPlanosUI(d){
           <div style="font-size:11px;color:var(--t3);margin-top:1px">pagamento único via Pix · sem renovação</div>
         </div>
         <div style="text-align:right;flex-shrink:0">
+          ${combo.promo?`<div style="font-size:12px;color:var(--t3);text-decoration:line-through">R$ ${brl(combo.valorTabela)}</div><div style="display:inline-block;background:#dc2626;color:#fff;font-size:10px;font-weight:800;border-radius:99px;padding:2px 8px;margin-bottom:3px">PROMOÇÃO ${Math.round((1-total/combo.valorTabela)*100)}% OFF</div>`:''}
           <div style="font-size:22px;font-weight:900;color:var(--green);line-height:1">R$ ${brl(total)}</div>
           <div style="font-size:10.5px;color:var(--t3);margin-top:3px">equivale a R$ ${brl(_plPorDia(total,dias))}/dia</div>
           <div style="font-size:10.5px;font-weight:800;color:var(--green);margin-top:3px;min-height:14px">${economia>0?`💰 Economize R$ ${brl(economia)} vs. ${Math.round(dias/30)}× 30 dias`:''}</div>
